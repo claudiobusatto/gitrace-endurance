@@ -1,0 +1,24 @@
+/* Ported from the Pitwall design <helmet> blocks. */
+* { box-sizing: border-box; }
+
+html, body, #root { height: 100%; }
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: oklch(0.955 0.008 85);
+  font-family: Archivo, Helvetica, sans-serif;
+  color: oklch(0.25 0.02 60);
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: oklch(0.55 0.14 25); text-decoration: none; }
+a:hover { color: oklch(0.42 0.13 25); }
+
+/* HUD lap-timer cursor blink (from GITRACE Speedway / Design System). */
+@keyframes pw-blink { 0%, 60% { opacity: 1 } 61%, 100% { opacity: 0.25 } }
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}

@@ -1,0 +1,120 @@
+// GITRACE Speedway — full-screen game shell. The circuit fills the viewport;
+// title, HUD, live order and podium are overlays on top of the world. Roster
+// comes from a RacerSource (mock now, GitHub later).
+
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import type { Racer } from './data/types';
+import { FieldSource } from './data/mockSource';
+import { useRaceSim } from './engine/sim';
+import { RaceStage, DEFAULT_ZOOM, ZOOM_MIN, ZOOM_MAX } from './render/RaceStage';
+import { Leaderboard } from './render/Leaderboard';
+import { Podium } from './render/Podium';
+import { Hud } from './render/Hud';
+import { font, surface } from './theme';
+
+const CARS = 22;
+const source = new FieldSource(CARS);
+
+const btnStyle: CSSProperties = {
+  fontFamily: font.mono, fontSize: 14, letterSpacing: '0.1em', textTransform: 'uppercase',
+  color: 'oklch(0.98 0.01 85)', background: 'oklch(0.65 0.17 25)', border: 'none', borderRadius: 10,
+  padding: '16px 34px', boxShadow: '0 3px 0 oklch(0.42 0.13 25)',
+};
+
+export default function App() {
+  const [racers, setRacers] = useState<Racer[]>([]);
+  useEffect(() => {
+    source.list().then(setRacers);
+  }, []);
+
+  const [zoom, setZoom] = useState(DEFAULT_ZOOM);
+
+  const { snap, running, start } = useRaceSim(racers);
+  const atGrid = snap.phase === 'grid';
+  const atPodium = snap.phase === 'podium';
+
+  return (
+    <div style={{ position: 'fixed', inset: 0, overflow: 'hidden', background: surface.canvas }}>
+      <RaceStage snap={snap} zoom={zoom} />
+
+      <ZoomControl zoom={zoom} onChange={setZoom} />
+
+      {/* Title chip — top left */}
+      <div style={{ position: 'absolute', left: 24, top: 22 }}>
+        <div style={{ fontFamily: font.mono, fontSize: 11, letterSpacing: '0.18em', textTransform: 'uppercase', color: surface.inkSoft }}>Pitwall · circuit 01</div>
+        <div style={{ fontFamily: font.display, fontSize: 30, lineHeight: 1, letterSpacing: '-0.03em', color: surface.ink, marginTop: 4 }}>GITRACE SPEEDWAY</div>
+      </div>
+
+      {/* HUD: lap/timer top-right, event ticker bottom-left */}
+      <Hud snap={snap} />
+
+      {/* Live order — right rail, under the lap card */}
+      <div style={{ position: 'absolute', right: 22, top: 108 }}>
+        <Leaderboard board={snap.board} metricLabel={snap.metricLabel} />
+      </div>
+
+      {/* Start / title screen */}
+      {atGrid && (
+        <Overlay>
+          <div style={{ fontFamily: font.mono, fontSize: 13, letterSpacing: '0.22em', textTransform: 'uppercase', color: 'oklch(0.72 0.16 75)' }}>Isometric contributor racing</div>
+          <h1 style={{ fontFamily: font.display, fontSize: 'clamp(48px, 8vw, 104px)', lineHeight: 0.9, letterSpacing: '-0.03em', color: 'oklch(0.98 0.01 85)', margin: '14px 0 0', textAlign: 'center' }}>GITRACE<br />SPEEDWAY</h1>
+          <p style={{ maxWidth: 560, textAlign: 'center', margin: '20px 0 0', fontSize: 17, lineHeight: 1.5, color: 'oklch(0.82 0.02 80)' }}>
+            Every car is a GitHub account. Commits, PRs and reviews are the engine — the field runs as one draft train, and your activity decides your slot in it.
+          </p>
+          <button onClick={start} disabled={!racers.length} style={{ ...btnStyle, marginTop: 30, opacity: racers.length ? 1 : 0.5 }}>
+            Start heat
+          </button>
+          <div style={{ fontFamily: font.mono, fontSize: 12, color: 'oklch(0.72 0.03 80)', marginTop: 16 }}>
+            {source.id} roster · {racers.length} cars · {snap.totalLaps} laps
+          </div>
+        </Overlay>
+      )}
+
+      {/* Podium / results screen */}
+      {atPodium && (
+        <Overlay>
+          <div style={{ fontFamily: font.mono, fontSize: 13, letterSpacing: '0.22em', textTransform: 'uppercase', color: 'oklch(0.72 0.16 75)' }}>Checkered flag · {snap.clock}</div>
+          <h2 style={{ fontFamily: font.display, fontSize: 'clamp(32px, 5vw, 56px)', letterSpacing: '-0.02em', color: 'oklch(0.98 0.01 85)', margin: '10px 0 22px' }}>FINAL STANDINGS</h2>
+          <div style={{ width: 'min(520px, 86vw)' }}>
+            <Podium board={snap.board} />
+          </div>
+          <button onClick={start} disabled={running} style={{ ...btnStyle, marginTop: 26 }}>Replay heat</button>
+        </Overlay>
+      )}
+    </div>
+  );
+}
+
+function ZoomControl({ zoom, onChange }: { zoom: number; onChange: (z: number) => void }) {
+  const clamp = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 10) / 10));
+  const step = 0.1;
+  const btn: CSSProperties = {
+    width: 30, height: 30, borderRadius: 7, border: 'none', background: 'oklch(0.3 0.02 60)',
+    color: 'oklch(0.94 0.01 85)', fontSize: 18, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
+  };
+  return (
+    <div style={{ position: 'absolute', right: 22, bottom: 22, display: 'flex', alignItems: 'center', gap: 12, background: 'oklch(0.25 0.02 60 / 0.94)', borderRadius: 10, padding: '12px 16px', color: 'oklch(0.94 0.01 85)', backdropFilter: 'blur(2px)' }}>
+      <span style={{ fontFamily: font.mono, fontSize: 11, letterSpacing: '0.14em', color: 'oklch(0.72 0.03 80)' }}>ZOOM</span>
+      <button style={btn} onClick={() => onChange(clamp(zoom - step))} aria-label="Zoom out">−</button>
+      <input
+        type="range"
+        min={ZOOM_MIN}
+        max={ZOOM_MAX}
+        step={step}
+        value={zoom}
+        onChange={(e) => onChange(clamp(Number(e.target.value)))}
+        style={{ width: 160, accentColor: 'oklch(0.65 0.17 25)' }}
+      />
+      <button style={btn} onClick={() => onChange(clamp(zoom + step))} aria-label="Zoom in">+</button>
+      <span style={{ fontFamily: font.mono, fontSize: 13, fontWeight: 600, width: 40, textAlign: 'right' }}>{zoom.toFixed(1)}×</span>
+    </div>
+  );
+}
+
+function Overlay({ children }: { children: ReactNode }) {
+  return (
+    <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24, background: 'oklch(0.2 0.02 60 / 0.62)', backdropFilter: 'blur(3px)' }}>
+      {children}
+    </div>
+  );
+}
