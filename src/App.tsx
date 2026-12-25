@@ -8,6 +8,8 @@ import { FieldSource } from './data/mockSource';
 import { useRaceSim } from './engine/sim';
 import { RaceStage, DEFAULT_ZOOM, ZOOM_MIN, ZOOM_MAX } from './render/RaceStage';
 import { Leaderboard } from './render/Leaderboard';
+import { CarPicker } from './render/CarPicker';
+import { Controls } from './render/Controls';
 import { Minimap } from './render/Minimap';
 import { Podium } from './render/Podium';
 import { Hud } from './render/Hud';
@@ -30,12 +32,29 @@ export default function App() {
 
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
 
-  const { snap, running, start } = useRaceSim(racers);
+  // The car you drive; null = just watch.
+  const [player, setPlayer] = useState<string | null>('t-nguyen');
+  const { snap, slots, running, start, reset, pit, boost } = useRaceSim(racers, player);
   // null = the TV director picks the shot.
   const [following, setFollowing] = useState<string | null>(null);
   const focus = following ? [following] : snap.shot.logins;
   const atGrid = snap.phase === 'grid';
   const atPodium = snap.phase === 'podium';
+  const startHeat = () => {
+    setFollowing(player);
+    start();
+  };
+
+  useEffect(() => {
+    if (!running || !player) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'p' || e.key === 'P') pit();
+      if (e.key === 'b' || e.key === 'B') boost();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [running, player, pit, boost]);
 
   return (
     <div style={{ position: 'fixed', inset: 0, overflow: 'hidden', background: surface.canvas }}>
@@ -66,18 +85,21 @@ export default function App() {
 
       {/* Live order — right rail, under the lap card */}
       <div style={{ position: 'absolute', right: 22, top: 108 }}>
-        <Leaderboard board={snap.board} metricLabel={snap.metricLabel} following={following} onFollow={(l) => setFollowing((f) => (f === l ? null : l))} />
+        <Leaderboard board={snap.board} metricLabel={snap.metricLabel} player={player} following={following} onFollow={(l) => setFollowing((f) => (f === l ? null : l))} />
       </div>
+
+      {snap.player && !atGrid && !atPodium && <Controls p={snap.player} onPit={pit} onBoost={boost} />}
 
       {/* Start / title screen */}
       {atGrid && (
         <Overlay>
           <div style={{ fontFamily: font.mono, fontSize: 13, letterSpacing: '0.22em', textTransform: 'uppercase', color: 'oklch(0.72 0.16 75)' }}>Isometric contributor racing</div>
-          <h1 style={{ fontFamily: font.display, fontSize: 'clamp(48px, 8vw, 104px)', lineHeight: 0.9, letterSpacing: '-0.03em', color: 'oklch(0.98 0.01 85)', margin: '14px 0 0', textAlign: 'center' }}>GITRACE<br />SPEEDWAY</h1>
+          <h1 style={{ fontFamily: font.display, fontSize: 'clamp(40px, 6vw, 76px)', lineHeight: 0.9, letterSpacing: '-0.03em', color: 'oklch(0.98 0.01 85)', margin: '14px 0 0', textAlign: 'center' }}>GITRACE<br />SPEEDWAY</h1>
           <p style={{ maxWidth: 560, textAlign: 'center', margin: '20px 0 0', fontSize: 17, lineHeight: 1.5, color: 'oklch(0.82 0.02 80)' }}>
-            Every car is a GitHub account. Commits, PRs and reviews are the engine, and commits fill the tank. The strongest cars start at the back: can they get through in time?
+            Every car is a GitHub account. Commits, PRs and reviews are the engine, and commits fill the tank. Pick a car, choose when to pit, and save your boosts for the right moment. The strongest cars start at the back.
           </p>
-          <button onClick={start} disabled={!racers.length} style={{ ...btnStyle, marginTop: 30, opacity: racers.length ? 1 : 0.5 }}>
+          <CarPicker grid={slots} value={player} onChange={setPlayer} />
+          <button onClick={startHeat} disabled={!racers.length} style={{ ...btnStyle, marginTop: 30, opacity: racers.length ? 1 : 0.5 }}>
             Start heat
           </button>
           <div style={{ fontFamily: font.mono, fontSize: 12, color: 'oklch(0.72 0.03 80)', marginTop: 16 }}>
@@ -94,7 +116,15 @@ export default function App() {
           <div style={{ width: 'min(520px, 86vw)' }}>
             <Podium board={snap.board} />
           </div>
-          <button onClick={start} disabled={running} style={{ ...btnStyle, marginTop: 26 }}>Replay heat</button>
+          {snap.player && (
+            <div style={{ fontFamily: font.display, fontSize: 24, color: 'oklch(0.98 0.01 85)', marginTop: 22 }}>
+              {snap.player.pos === 1 ? 'You win!' : `You finished P${snap.player.pos}`}
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 12, marginTop: 22 }}>
+            <button onClick={startHeat} disabled={running} style={btnStyle}>Race again</button>
+            <button onClick={reset} disabled={running} style={{ ...btnStyle, background: 'oklch(0.38 0.02 60)', boxShadow: 'none' }}>Change car</button>
+          </div>
         </Overlay>
       )}
     </div>

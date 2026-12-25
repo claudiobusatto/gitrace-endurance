@@ -70,11 +70,18 @@ export interface RaceCar extends Entrant {
   /** Actual lateral offset; eases toward the lane's offset. */
   off: number;
   finishedAt: number | null;
+  /** Player only: box at the next pass of the line. */
+  pitCall: boolean;
+  /** Boosts left, and seconds left on the one in use. */
+  boosts: number;
+  boostLeft: number;
 }
 
 export interface Race {
   cfg: RaceConfig;
   cars: RaceCar[];
+  /** The car a person drives. Its crew never decides for it. */
+  player: string | null;
   elapsed: number;
   /** Messages raised since the caller last drained the list. */
   events: { text: string; color: string }[];
@@ -94,7 +101,7 @@ const GRID_GAP = 0.004;
 // Fuel margin, in laps, a crew wants in hand.
 const RESERVE = 0.02;
 // Out-of-gas cars crawl at this fraction of their pace.
-const LIMP = 0.4;
+const LIMP = 0.5;
 // The box lane rejoins the circuit at the end of the front stretch, the first
 // of the six equal progress segments in track.ts.
 export const PIT_EXIT = 1 / 6;
@@ -108,6 +115,12 @@ const LOOK = 0.012;
 const FOLLOW = 0.005;
 // How far back a car still gets a tow.
 const TOW = 0.03;
+// The player's boost: how many, how long, how much pace, and its fuel burn.
+export const BOOSTS = 5;
+export const BOOST_TIME = 3; // s
+const BOOST_PACE = 0.35;
+const BOOST_BURN = 1.2;
+const MIN_FILL = 0.15; // laps, the least a car leaves the box with
 const LANE_RATE = 60; // lateral offset units per second
 const CAR_WIDTH = 22; // lateral offset units, with a little air
 
@@ -141,11 +154,12 @@ export function startingGrid(field: Entrant[]): Entrant[] {
   return [...field].reverse();
 }
 
-export function createRace(field: Entrant[], cfg: RaceConfig): Race {
+export function createRace(field: Entrant[], cfg: RaceConfig, player: string | null = null): Race {
   const n = field.length;
   const gap = Math.min(GRID_GAP, 1 / Math.max(1, n));
   return {
     cfg,
+    player,
     cars: field.map((e, i) => {
       const lane = i % LANE_OFFSET.length;
       const tank = cfg.tankMin + (cfg.tankMax - cfg.tankMin) * e.stamina;
@@ -165,6 +179,9 @@ export function createRace(field: Entrant[], cfg: RaceConfig): Race {
         lane,
         off: LANE_OFFSET[lane],
         finishedAt: null,
+        pitCall: false,
+        boosts: e.login === player ? BOOSTS : 0,
+        boostLeft: 0,
       };
     }),
     elapsed: 0,
@@ -239,6 +256,7 @@ function drive(race: Race, car: RaceCar, dt: number): void {
   const { pace, weight, draft, tankMax } = race.cfg;
   let v = pace * racePace(race.cfg, car) * corner * (1 - weight * (car.fuel / tankMax));
   if (car.status === 'limping') v *= LIMP;
+  if (car.boostLeft > 0) v *= 1 + BOOST_PACE;
 
   const settled = car.off === LANE_OFFSET[car.lane]; // one lane change at a time
 
@@ -301,6 +319,24 @@ function raisePit(race: Race, car: RaceCar, text: string): void {
   race.pitCd = 2.5;
 }
 
+const playerCar = (race: Race) => race.cars.find((c) => c.login === race.player && c.finishedAt === null);
+
+/** The player's pit button: call or cancel a stop, or leave the box early. */
+export function pressPit(race: Race): void {
+  const car = playerCar(race);
+  if (!car) return;
+  if (car.refuelling) car.fillTo = Math.max(MIN_FILL, Math.min(car.fillTo, car.fuel));
+  else if (car.status === 'running') car.pitCall = !car.pitCall;
+}
+
+/** The player's boost button. */
+export function pressBoost(race: Race): void {
+  const car = playerCar(race);
+  if (!car || car.status !== 'running' || car.boosts === 0 || car.boostLeft > 0) return;
+  car.boosts--;
+  car.boostLeft = BOOST_TIME;
+}
+
 /** Advance the race by dt seconds. Mutates `race`. */
 export function stepRace(race: Race, dt: number = STEP): void {
   const { totalLaps } = race.cfg;
@@ -321,9 +357,11 @@ export function stepRace(race: Race, dt: number = STEP): void {
       car.finishedAt = race.elapsed - (car.prog - totalLaps) / car.v;
     }
     if (car.status === 'running') {
-      car.fuel -= car.prog - before;
+      car.fuel -= (car.prog - before) * (car.boostLeft > 0 ? BOOST_BURN : 1);
+      car.boostLeft = Math.max(0, car.boostLeft - dt);
       if (car.fuel <= 0) {
         car.fuel = 0;
+        car.boostLeft = 0;
         car.status = 'limping';
         raisePit(race, car, `${car.login} runs dry — limping to the pits`);
       }
@@ -332,13 +370,16 @@ export function stepRace(race: Race, dt: number = STEP): void {
     const line = Math.floor(car.prog);
     if (line < 1 || line === Math.floor(before) || car.finishedAt !== null) continue;
     const toGo = totalLaps - line;
-    if (car.status === 'limping' || car.fuel < Math.min(1, toGo) + RESERVE) {
+    const mine = car.login === race.player;
+    if (car.status === 'limping' || (mine ? car.pitCall : car.fuel < Math.min(1, toGo) + RESERVE)) {
       if (car.status === 'running') raisePit(race, car, `${car.login} boxes for fuel`);
       car.status = 'pitting';
       car.pitTarget = line;
       car.pitU = (car.prog - line) / PIT_EXIT; // keep the bit already driven
       car.refuelling = false;
-      car.fillTo = Math.min(car.tank, toGo + RESERVE);
+      car.fillTo = mine ? car.tank : Math.min(car.tank, toGo + RESERVE);
+      car.pitCall = false;
+      car.boostLeft = 0;
     }
   }
 

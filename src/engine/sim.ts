@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChassisModel, Racer } from '../data/types';
 import {
-  BALANCE, createRace, currentLap, entrants, gapLabel, standings, startingGrid, stepRace, PIT_EXIT, STEP,
+  BALANCE, createRace, currentLap, entrants, gapLabel, standings, startingGrid, pressBoost, pressPit, stepRace, PIT_EXIT, STEP,
   type CarStatus, type Race, type RaceCar, type RaceConfig,
 } from './race';
 import { direct, type Shot } from './director';
@@ -37,6 +37,30 @@ export interface BoardRow {
   pit: boolean;
 }
 
+/** What the driver's panel needs. Fuel and distances are in laps. */
+export interface PlayerState {
+  login: string;
+  pos: number;
+  fuel: number;
+  tank: number;
+  toGo: number;
+  /** Distance to the next chance to pit. */
+  toLine: number;
+  status: CarStatus;
+  refuelling: boolean;
+  pitCall: boolean;
+  boosts: number;
+  boosting: boolean;
+  finished: boolean;
+}
+
+export interface GridSlot {
+  login: string;
+  color: string;
+  slot: number;
+  tank: number;
+}
+
 export interface RaceEvent {
   id: number;
   text: string;
@@ -55,6 +79,7 @@ export interface RaceSnapshot {
   events: RaceEvent[];
   /** What the TV director wants on camera. */
   shot: Shot;
+  player: PlayerState | null;
 }
 
 export interface RaceOptions {
@@ -112,6 +137,20 @@ function fmtClock(sec: number): string {
 
 function snapshot(race: Race, phase: Phase, metric: Metric, events: RaceEvent[], shot: Shot | null): RaceSnapshot {
   const order = standings(race);
+  const row = (c: RaceCar, i: number): BoardRow => ({
+    pos: i + 1,
+    login: c.login,
+    color: c.color,
+    tierName: c.tierName,
+    metric: c.metric,
+    gap: gapLabel(race, order[0], c),
+    pit: c.status !== 'running',
+  });
+  const board = order.slice(0, BOARD_N).map(row);
+  const at = order.findIndex((c) => c.login === race.player);
+  if (at >= BOARD_N) board.push(row(order[at], at)); // the player always sees their own row
+  const me = order[at];
+  const toGo = me ? Math.max(0, race.cfg.totalLaps - me.prog) : 0;
   return {
     phase,
     lap: currentLap(race),
@@ -122,21 +161,22 @@ function snapshot(race: Race, phase: Phase, metric: Metric, events: RaceEvent[],
       login: c.login, model: c.model, color: c.color, tier: c.tier, ...place(c),
       fuel: c.fuel, maxFuel: c.tank, status: c.status,
     })),
-    board: order.slice(0, BOARD_N).map((c, i) => ({
-      pos: i + 1,
-      login: c.login,
-      color: c.color,
-      tierName: c.tierName,
-      metric: c.metric,
-      gap: gapLabel(race, order[0], c),
-      pit: c.status !== 'running',
-    })),
+    board,
     events,
     shot: shot ?? direct(race, null),
+    player: me
+      ? {
+          login: me.login, pos: at + 1, fuel: me.fuel, tank: me.tank, toGo,
+          toLine: me.prog < 0 ? 1 - me.prog : Math.floor(me.prog) + 1 - me.prog,
+          status: me.status, refuelling: me.refuelling, pitCall: me.pitCall,
+          boosts: me.boosts, boosting: me.boostLeft > 0, finished: me.finishedAt !== null,
+        }
+      : null,
   };
 }
 
-export function useRaceSim(racers: Racer[], opts: RaceOptions = {}) {
+/** `player` is the login a person drives, or null to only watch. */
+export function useRaceSim(racers: Racer[], player: string | null = null, opts: RaceOptions = {}) {
   const totalLaps = opts.totalLaps ?? 3;
   const metric = opts.metric ?? 'commits';
   // Derived from TRACK_SCALE so on-screen car speed stays constant as the circuit
@@ -146,15 +186,17 @@ export function useRaceSim(racers: Racer[], opts: RaceOptions = {}) {
   const newRace = useMemo(() => {
     const field = startingGrid(entrants(racers, metric));
     const cfg: RaceConfig = { ...BALANCE, totalLaps, pace };
-    return () => createRace(field, cfg);
-  }, [racers, metric, totalLaps, pace]);
+    return () => createRace(field, cfg, player);
+  }, [racers, metric, totalLaps, pace, player]);
 
   const [snap, setSnap] = useState<RaceSnapshot>(() => snapshot(newRace(), 'grid', metric, [], null));
   const [running, setRunning] = useState(false);
   const raf = useRef(0);
+  const live = useRef<Race | null>(null); // the race on track, for the player's buttons
 
   const reset = useCallback(() => {
     cancelAnimationFrame(raf.current);
+    live.current = null;
     setRunning(false);
     setSnap(snapshot(newRace(), 'grid', metric, [], null));
   }, [newRace, metric]);
@@ -169,6 +211,7 @@ export function useRaceSim(racers: Racer[], opts: RaceOptions = {}) {
     const race = newRace();
     if (race.cars.length === 0) return;
     cancelAnimationFrame(raf.current);
+    live.current = race;
     setRunning(true);
 
     let phase: Phase = 'grid';
@@ -220,5 +263,13 @@ export function useRaceSim(racers: Racer[], opts: RaceOptions = {}) {
     raf.current = requestAnimationFrame(frame);
   }, [newRace, metric]);
 
-  return { snap, running, start, reset };
+  const pit = useCallback(() => live.current && pressPit(live.current), []);
+  const boost = useCallback(() => live.current && pressBoost(live.current), []);
+
+  const slots = useMemo<GridSlot[]>(
+    () => newRace().cars.map((c) => ({ login: c.login, color: c.color, slot: c.slot, tank: c.tank })),
+    [newRace],
+  );
+
+  return { snap, slots, running, start, reset, pit, boost };
 }

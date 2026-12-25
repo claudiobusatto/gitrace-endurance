@@ -22,3 +22,11 @@ button {
   font-family: inherit;
   cursor: pointer;
 }
+
+.driver-panel {
+  position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%);
+  width: min(440px, calc(100vw - 32px)); padding: 14px 16px; border-radius: 10px;
+  background: oklch(0.25 0.02 60 / 0.94); color: oklch(0.94 0.01 85);
+}
+/* Clear the ticker and the zoom control when they would touch the panel. */
+@media (max-width: 1240px) { .driver-panel { bottom: 150px; } }

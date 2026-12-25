@@ -1,0 +1,36 @@
+// Pre-race car choice. Cars are listed in grid order, pole first.
+
+import type { GridSlot } from '../engine/sim';
+import { font } from '../theme';
+
+// The grid is reversed, so the back of it holds the strongest cars.
+const level = (slot: number, n: number) => (slot >= (n * 2) / 3 ? 'easy' : slot >= n / 3 ? 'medium' : 'hard');
+
+const cell = {
+  display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, padding: '6px 10px', borderRadius: 7,
+  color: 'oklch(0.96 0.01 85)', fontSize: 13, fontWeight: 600, textAlign: 'left', cursor: 'pointer',
+} as const;
+
+export function CarPicker({ grid, value, onChange }: { grid: GridSlot[]; value: string | null; onChange: (login: string | null) => void }) {
+  const style = (on: boolean) => ({
+    ...cell,
+    background: on ? 'oklch(0.45 0.09 25)' : 'oklch(0.28 0.02 60 / 0.92)',
+    border: `2px solid ${on ? 'oklch(0.98 0.01 85)' : 'transparent'}`,
+  });
+  return (
+    <div role="group" aria-label="Choose your car" style={{ width: 'min(1080px, 100%)', maxHeight: '34vh', overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(206px, 1fr))', gap: 6, marginTop: 22, flexShrink: 0 }}>
+      {grid.map((c) => (
+        <button key={c.login} aria-pressed={value === c.login} onClick={() => onChange(c.login)} style={style(value === c.login)}>
+          <span style={{ width: 14, height: 14, borderRadius: 3, background: c.color, flex: 'none' }} />
+          <span style={{ minWidth: 0 }}>
+            <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.login}</span>
+            <span style={{ display: 'block', fontFamily: font.mono, fontSize: 11, fontWeight: 400, color: 'oklch(0.82 0.02 80)' }}>
+              P{c.slot + 1} · {c.tank.toFixed(1)} laps · {level(c.slot, grid.length)}
+            </span>
+          </span>
+        </button>
+      ))}
+      <button aria-pressed={value === null} onClick={() => onChange(null)} style={style(value === null)}>Just watch</button>
+    </div>
+  );
+}
