@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { RaceSnapshot } from '../engine/sim';
+import { sampleLoop } from '../engine/track';
 import type { ChassisModel } from '../data/types';
 import { IsoCar } from './IsoCar';
 import { Track } from './Track';
@@ -11,6 +12,8 @@ import { Scenery } from './Scenery';
 import { font } from '../theme';
 
 const CAR_SCALE = 1.15;
+const LINE = sampleLoop(0, 0);
+const LINE_ZOOM = 1.35; // closer in for a photo finish
 const CAM_RATE = 7.7; // 1/s, how fast the camera closes on its target
 // Default camera zoom. Adjustable live via the on-screen control (App). The
 // circuit's physical size is TRACK_SCALE (world geometry); this is just the lens.
@@ -67,23 +70,26 @@ export function RaceStage({ snap, focus, zoom = DEFAULT_ZOOM, showSectorLabels =
 
   // Small screens would shrink the cars to dots, so the lens has a floor.
   const fit = Math.max(0.3, Math.min(w / 2500, h / 1200));
-  const k = fit * zoom;
-
   // Camera target = the middle of the cars in focus, smoothed so it glides. When
   // the focus moves to a car far off screen it cuts, as a broadcast would.
-  const cam = useRef<{ x: number; y: number; at: number } | null>(null);
+  const cam = useRef<{ x: number; y: number; k: number; at: number } | null>(null);
   const inFocus = snap.cars.filter((c) => focus.includes(c.login));
-  const target = inFocus.length ? inFocus : snap.cars.slice(0, 1);
+  const wantK = fit * zoom * (snap.atLine ? LINE_ZOOM : 1);
+  // The line sits a little low, clear of the banner.
+  const target = snap.atLine ? [{ sx: LINE.sx, sy: LINE.sy - (0.04 * h) / wantK }] : inFocus.length ? inFocus : snap.cars.slice(0, 1);
   const cx = target.reduce((m, c) => m + c.sx, 0) / (target.length || 1);
   const cy = target.reduce((m, c) => m + c.sy, 0) / (target.length || 1);
-  const far = cam.current && Math.hypot(cx - cam.current.x, cy - cam.current.y) * k > w * 0.75;
+  const far = cam.current && Math.hypot(cx - cam.current.x, cy - cam.current.y) * wantK > w * 0.75;
   const now = performance.now();
-  if (!cam.current || far) cam.current = { x: cx, y: cy, at: now };
+  if (!cam.current || far) cam.current = { x: cx, y: cy, k: wantK, at: now };
   // Smoothing by time, not by frame, so a slow phone does not lose the car.
   const glide = 1 - Math.exp((-CAM_RATE * (now - cam.current.at)) / 1000);
   cam.current.x += (cx - cam.current.x) * glide;
   cam.current.y += (cy - cam.current.y) * glide;
+  // The lens glides too, except on the start screen, where no frames follow.
+  cam.current.k += (wantK - cam.current.k) * (snap.phase === 'grid' ? 1 : glide);
   cam.current.at = now;
+  const k = cam.current.k;
   const camX = cam.current.x;
   const camY = cam.current.y;
 

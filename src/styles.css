@@ -69,3 +69,29 @@ button, select, input { touch-action: manipulation; }
 /* Own compositor layers. Otherwise these share one huge layer with the world,
    and the browser sometimes skips painting them. */
 .driver-panel, .ticker, .minimap, .title { will-change: transform; }
+
+/* Big news, above the car the camera follows. */
+.banner {
+  position: absolute; left: 50%; top: 17%; transform: translateX(-50%); width: max-content;
+  max-width: min(600px, calc(100vw - 32px)); text-align: center; pointer-events: none; will-change: transform;
+}
+.banner span {
+  display: inline-block; padding: 10px 22px; border-radius: 6px; color: oklch(0.22 0.02 60);
+  font-size: clamp(20px, 3vw, 34px); line-height: 1.1; animation: banner-in 0.25s ease-out;
+}
+@keyframes banner-in { from { transform: scale(1.35); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .banner span { animation: none; } }
+
+.sound { position: absolute; left: 24px; top: 222px; will-change: transform; }
+.sound-button {
+  min-height: 44px; padding: 0 14px; border: none; border-radius: 10px; font-size: 14px; font-weight: 600;
+  background: oklch(0.25 0.02 60 / 0.94); color: oklch(0.94 0.01 85);
+}
+@media (max-width: 760px), (max-height: 480px) {
+  .sound { left: 8px; top: 158px; }
+  .banner { top: 62%; }
+}
+@media (max-height: 480px) and (min-width: 480px) {
+  .sound { top: 76px; }
+  .banner { top: auto; bottom: 10px; left: auto; right: 8px; transform: none; max-width: calc(100vw - 440px); }
+}

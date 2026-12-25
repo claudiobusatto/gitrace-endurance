@@ -37,6 +37,7 @@ boosts.
 | --- | --- |
 | `P` | Pit at the end of this lap. In the box: leave now |
 | `B` | Boost |
+| `M` | Sound on or off |
 
 A car that runs dry limps to the pits, so stop in time. Refuel only as much as
 you need, and keep boosts for the last lap.
@@ -47,6 +48,7 @@ you need, and keep boosts for the last lap.
 | --- | --- |
 | `src/engine/` | The race. Plain TypeScript with no React, driven by a seed, so a heat can be replayed |
 | `src/render/` | The track, cars and panels |
+| `src/audio/` | Every sound, made in the browser with Web Audio. No audio files |
 | `src/data/` | Made-up cars, and rosters turned into racers |
 | `scripts/` | The roster fetcher |
 

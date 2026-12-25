@@ -15,6 +15,8 @@ import { Controls } from './render/Controls';
 import { Minimap } from './render/Minimap';
 import { Podium } from './render/Podium';
 import { Hud } from './render/Hud';
+import { Banner } from './render/Banner';
+import { useSound } from './audio/useSound';
 import { font, surface } from './theme';
 
 const CARS = 22;
@@ -64,10 +66,21 @@ export default function App() {
   const focus = following ? [following] : snap.shot.logins;
   const atGrid = snap.phase === 'grid';
   const atPodium = snap.phase === 'podium';
+  const { muted, toggle, unlock } = useSound(snap, focus[0]);
   const startHeat = () => {
+    unlock();
     setFollowing(player);
     start();
   };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLSelectElement) return;
+      if (e.key === 'm' || e.key === 'M') toggle();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [toggle]);
 
   useEffect(() => {
     if (!running || !player) return;
@@ -97,7 +110,7 @@ export default function App() {
       {/* What the camera shows, and the way back to the TV director */}
       {!atGrid && !atPodium && (
         <div className="cam" style={{ position: 'absolute', top: 22, left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 12, background: 'oklch(0.25 0.02 60 / 0.94)', color: 'oklch(0.94 0.01 85)', borderRadius: 10, padding: '10px 16px', fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap' }}>
-          {following ? `Following ${following}` : snap.shot.label}
+          {snap.atLine ? 'Finish line' : following ? `Following ${following}` : snap.shot.label}
           {following && (
             <button onClick={() => setFollowing(null)} style={{ ...btnStyle, fontSize: 12, padding: '6px 12px', borderRadius: 6, boxShadow: 'none' }}>TV camera</button>
           )}
@@ -113,6 +126,13 @@ export default function App() {
       </div>
 
       {snap.player && !atGrid && !atPodium && <Controls p={snap.player} onPit={pit} onBoost={boost} />}
+
+      {!atGrid && !atPodium && (
+        <>
+          <div className="sound"><SoundButton muted={muted} onClick={toggle} /></div>
+          <Banner banner={snap.banner} />
+        </>
+      )}
 
       {/* Start / title screen */}
       {atGrid && (
@@ -140,7 +160,8 @@ export default function App() {
           <button onClick={startHeat} disabled={!racers.length} style={{ ...btnStyle, marginTop: 30, opacity: racers.length ? 1 : 0.5 }}>
             Start heat
           </button>
-          <div style={{ fontFamily: font.mono, fontSize: 12, color: 'oklch(0.72 0.03 80)', marginTop: 16 }}>
+          <div style={{ marginTop: 14 }}><SoundButton muted={muted} onClick={toggle} /></div>
+          <div style={{ fontFamily: font.mono, fontSize: 12, color: 'oklch(0.72 0.03 80)', marginTop: 12 }}>
             {roster ? roster.repo : 'mock'} roster · {racers.length} cars · {snap.totalLaps} laps
           </div>
         </Overlay>
@@ -167,6 +188,10 @@ export default function App() {
       )}
     </div>
   );
+}
+
+function SoundButton({ muted, onClick }: { muted: boolean; onClick: () => void }) {
+  return <button className="sound-button" onClick={onClick}>Sound {muted ? 'off' : 'on'}<span className="key"> (M)</span></button>;
 }
 
 function ZoomControl({ zoom, onChange }: { zoom: number; onChange: (z: number) => void }) {
