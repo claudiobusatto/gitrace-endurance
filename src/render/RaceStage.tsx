@@ -40,6 +40,17 @@ function Marker({ model, color, heading }: { model: ChassisModel; color: string;
   );
 }
 
+// Fuel gauge (commits) under a car's name tag.
+function FuelBar({ fuel, max }: { fuel: number; max: number }) {
+  const pct = Math.max(0, Math.min(1, fuel / (max || 1)));
+  const color = pct > 0.4 ? 'oklch(0.65 0.17 148)' : pct > 0.15 ? 'oklch(0.72 0.16 75)' : 'oklch(0.65 0.17 25)';
+  return (
+    <span style={{ display: 'block', height: 10, borderRadius: 5, background: 'oklch(0.4 0.02 60)', overflow: 'hidden' }}>
+      <span style={{ display: 'block', height: '100%', width: `${pct * 100}%`, background: color, borderRadius: 5 }} />
+    </span>
+  );
+}
+
 function useViewport() {
   const [v, setV] = useState({ w: window.innerWidth, h: window.innerHeight });
   useEffect(() => {
@@ -110,8 +121,9 @@ export function RaceStage({ snap, zoom = DEFAULT_ZOOM, showSectorLabels = false 
                 {isDet ? <IsoCar model={c.model} color={c.color} tier={c.tier} heading={c.h} scale={CAR_SCALE} /> : <Marker model={c.model} color={c.color} heading={c.h} />}
               </div>
               {tagged && (
-                <div style={{ position: 'absolute', left: 0, top: 0, transform: 'translate(-50%,-50%) translateY(-150px)', whiteSpace: 'nowrap', fontFamily: font.mono, fontSize: 32, fontWeight: 500, color: 'oklch(0.99 0.005 85)', background: 'oklch(0.25 0.02 60)', padding: '7px 15px', borderRadius: 7 }}>
-                  {c.login}
+                <div style={{ position: 'absolute', left: 0, top: 0, transform: 'translate(-50%,-50%) translateY(-160px)', whiteSpace: 'nowrap', fontFamily: font.mono, fontSize: 30, fontWeight: 500, color: 'oklch(0.99 0.005 85)', background: 'oklch(0.25 0.02 60)', padding: '7px 15px', borderRadius: 7, display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'stretch' }}>
+                  <span>{c.login}{c.status === 'pitting' ? '  · PIT' : c.status === 'limping' ? '  · LOW FUEL' : ''}</span>
+                  <FuelBar fuel={c.fuel} max={c.maxFuel} />
                 </div>
               )}
             </div>

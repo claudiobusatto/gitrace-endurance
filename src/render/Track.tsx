@@ -3,6 +3,7 @@
 // Everything is authored flat and tipped once (scaleY 0.5774); no perspective.
 
 import { paths, billboard, SECTOR_LABELS, TRACK_SCALE } from '../engine/track';
+import { PitRoad, PitGarage } from './Pit';
 import { font } from '../theme';
 
 const abs = { position: 'absolute', left: 0, top: 0 } as const;
@@ -53,11 +54,17 @@ export function Track({ showSectorLabels = false }: { showSectorLabels?: boolean
           <path d={paths.dPit} fill="none" stroke="oklch(0.85 0.012 80)" strokeWidth={88} transform="translate(0,-136)" />
           <path d={paths.dPit} fill="none" stroke="oklch(0.6 0.014 70)" strokeWidth={88} strokeDasharray="9 103" transform="translate(0,-136)" />
 
+          {/* Box lane + boxes, flat in the ground plane */}
+          <PitRoad />
+
           {/* Start / finish */}
           <rect x={684} y={1226} width={32} height={150} fill="url(#gr-chk)" />
         </svg>
       </div>
       </div>
+
+      {/* Upright garage building standing behind the boxes */}
+      <PitGarage />
 
       {/* GITRACE billboard */}
       <div style={{ ...abs, transform: `translate(${billboard[0]}px, ${billboard[1]}px)` }}>
