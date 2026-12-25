@@ -8,7 +8,7 @@ import { font } from '../theme';
 
 const abs = { position: 'absolute', left: 0, top: 0 } as const;
 
-export function Track({ showSectorLabels = false }: { showSectorLabels?: boolean }) {
+export function Track({ colors, showSectorLabels = false }: { colors: string[]; showSectorLabels?: boolean }) {
   return (
     <>
       {/* Ground plane — flat art, tipped into the isometric world and scaled to
@@ -55,7 +55,7 @@ export function Track({ showSectorLabels = false }: { showSectorLabels?: boolean
           <path d={paths.dPit} fill="none" stroke="oklch(0.6 0.014 70)" strokeWidth={88} strokeDasharray="9 103" transform="translate(0,-136)" />
 
           {/* Box lane + boxes, flat in the ground plane */}
-          <PitRoad />
+          <PitRoad colors={colors} />
 
           {/* Start / finish */}
           <rect x={684} y={1226} width={32} height={150} fill="url(#gr-chk)" />
@@ -64,7 +64,7 @@ export function Track({ showSectorLabels = false }: { showSectorLabels?: boolean
       </div>
 
       {/* Upright garage building standing behind the boxes */}
-      <PitGarage />
+      <PitGarage colors={colors} />
 
       {/* GITRACE billboard */}
       <div style={{ ...abs, transform: `translate(${billboard[0]}px, ${billboard[1]}px)` }}>

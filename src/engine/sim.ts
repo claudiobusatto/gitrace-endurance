@@ -4,12 +4,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChassisModel, Racer } from '../data/types';
 import {
-  BALANCE, createRace, currentLap, entrants, fuelToFinish, gapLabel, standings, startingGrid, pressBoost, pressPit, stepRace, PIT_EXIT, STEP,
+  BALANCE, createRace, currentLap, entrants, fuelToFinish, gapLabel, standings, startingGrid, pressBoost, pressPit, stepRace, STEP,
   type CarStatus, type Race, type RaceCar, type RaceConfig,
 } from './race';
+import { place } from './place';
 import { direct, type Shot } from './director';
 import { type Metric, METRIC_LABEL } from './score';
-import { sampleLoop, iso, TRACK_SCALE } from './track';
+import { TRACK_SCALE } from './track';
 
 export type Phase = 'grid' | 'racing' | 'checkered' | 'podium';
 
@@ -61,6 +62,7 @@ export interface GridSlot {
   color: string;
   slot: number;
   tank: number;
+  boosts: number;
 }
 
 export interface RaceEvent {
@@ -87,6 +89,8 @@ export interface RaceSnapshot {
 export interface RaceOptions {
   totalLaps?: number;
   metric?: Metric;
+  /** Fixes the heat's dice. Random when left out. */
+  seed?: number;
   /** Laps per second at top speed. */
   pace?: number;
 }
@@ -98,37 +102,6 @@ const FLAG_HOLD = 1.4; // s, checkered before podium
 // After the winner, the heat runs on until the podium is decided on track, or
 // this many seconds pass and the rest are placed by distance.
 const FLAG_MAX = 12;
-
-// The box lane: a separate lane inside the front stretch. Cars peel off the
-// circuit at the start/finish line, run the lane past the garages (P1→P2), then
-// merge back at the end of the stretch. World px, matching the art in Pit.tsx.
-const P1: [number, number] = [800, 1150]; // box-lane entry
-const P2: [number, number] = [1780, 1150]; // box-lane exit
-const LANE_IN = 0.12; // box-lane fraction where P1 sits
-const LANE_OUT = 0.88; // ... and P2
-const STALL_INSET = 40; // world px toward the garage building
-const STALL_EASE = 0.04; // box-lane fraction over which a car noses in and out
-
-// Where to draw a car. The box lane starts and ends at the car's own lateral
-// offset, so it never jumps sideways when it leaves or rejoins the circuit.
-function place(c: RaceCar): { sx: number; sy: number; h: number } {
-  if (c.status !== 'pitting') return sampleLoop(c.prog, c.off);
-  const from = sampleLoop(0, c.off);
-  const to = sampleLoop(PIT_EXIT, c.off);
-  const a = iso(...P1);
-  const b = iso(...P2);
-  const mix = (p: [number, number], q: [number, number], t: number, h: number) => ({
-    sx: Math.round(p[0] + (q[0] - p[0]) * t),
-    sy: Math.round(p[1] + (q[1] - p[1]) * t),
-    h: h - 45, // the car mesh bakes in a 45° world rotation
-  });
-  if (c.pitU < LANE_IN) return mix([from.sx, from.sy], a, c.pitU / LANE_IN, -56);
-  if (c.pitU > LANE_OUT) return mix(b, [to.sx, to.sy], (c.pitU - LANE_OUT) / (1 - LANE_OUT), 54);
-  const nose = STALL_INSET * Math.max(0, 1 - Math.abs(c.pitU - c.stallU) / STALL_EASE);
-  const up = iso(P1[0], P1[1] - nose)[1] - a[1];
-  const p = mix(a, b, (c.pitU - LANE_IN) / (LANE_OUT - LANE_IN), 0);
-  return { ...p, sy: Math.round(p.sy + up) };
-}
 
 function fmtClock(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -179,16 +152,16 @@ function snapshot(race: Race, phase: Phase, metric: Metric, events: RaceEvent[],
 
 /** `player` is the login a person drives, or null to only watch. */
 export function useRaceSim(racers: Racer[], player: string | null = null, opts: RaceOptions = {}) {
-  const totalLaps = opts.totalLaps ?? 3;
+  const totalLaps = opts.totalLaps ?? 5;
   const metric = opts.metric ?? 'commits';
   // Derived from TRACK_SCALE so on-screen car speed stays constant as the circuit
   // grows (a bigger track just means a longer lap, not teleporting cars).
-  const pace = opts.pace ?? 1 / (4.3 * TRACK_SCALE);
+  const pace = opts.pace ?? 1 / (3.1 * TRACK_SCALE);
 
   const newRace = useMemo(() => {
     const field = startingGrid(entrants(racers, metric));
     const cfg: RaceConfig = { ...BALANCE, totalLaps, pace };
-    return () => createRace(field, cfg, player);
+    return (seed?: number) => createRace(field, cfg, player, seed);
   }, [racers, metric, totalLaps, pace, player]);
 
   const [snap, setSnap] = useState<RaceSnapshot>(() => snapshot(newRace(), 'grid', metric, [], null));
@@ -210,7 +183,8 @@ export function useRaceSim(racers: Racer[], player: string | null = null, opts: 
   }, [reset]);
 
   const start = useCallback(() => {
-    const race = newRace();
+    // A new seed each time, so rivals never drive the same heat twice.
+    const race = newRace(opts.seed ?? Math.floor(Math.random() * 2 ** 32));
     if (race.cars.length === 0) return;
     cancelAnimationFrame(raf.current);
     live.current = race;
@@ -263,13 +237,13 @@ export function useRaceSim(racers: Racer[], player: string | null = null, opts: 
       raf.current = requestAnimationFrame(frame);
     };
     raf.current = requestAnimationFrame(frame);
-  }, [newRace, metric]);
+  }, [newRace, metric, opts.seed]);
 
   const pit = useCallback(() => live.current && pressPit(live.current), []);
   const boost = useCallback(() => live.current && pressBoost(live.current), []);
 
   const slots = useMemo<GridSlot[]>(
-    () => newRace().cars.map((c) => ({ login: c.login, color: c.color, slot: c.slot, tank: c.tank })),
+    () => newRace().cars.map((c) => ({ login: c.login, color: c.color, slot: c.slot, tank: c.tank, boosts: c.boosts })),
     [newRace],
   );
 

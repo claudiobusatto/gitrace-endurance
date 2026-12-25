@@ -7,6 +7,7 @@ export function Minimap({ snap, focus }: { snap: RaceSnapshot; focus: string[] }
   const cars = [...snap.cars].sort((a, b) => Number(focus.includes(a.login)) - Number(focus.includes(b.login)));
   return (
     <svg
+      className="minimap"
       viewBox={`60 260 ${BOX_W - 120} 1200`}
       role="img"
       aria-label="Track map with every car"

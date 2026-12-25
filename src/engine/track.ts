@@ -98,7 +98,7 @@ export function sampleLoop(p: number, off = 0): Sample {
 }
 
 // Billboard anchor (GITRACE sign), world -> screen.
-export const billboard = iso(920, 1055);
+export const billboard = iso(560, 1010);
 
 // Sector labels along the centreline (label, screen pos).
 export const SECTOR_LABELS = (

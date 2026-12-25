@@ -87,7 +87,7 @@ export default function App() {
       <ZoomControl zoom={zoom} onChange={setZoom} />
 
       {/* Title chip — top left */}
-      <div style={{ position: 'absolute', left: 24, top: 22 }}>
+      <div className="title" style={{ position: 'absolute', left: 24, top: 22 }}>
         <div style={{ fontFamily: font.mono, fontSize: 11, letterSpacing: '0.18em', textTransform: 'uppercase', color: surface.inkSoft }}>Pitwall · circuit 01</div>
         <div style={{ fontFamily: font.display, fontSize: 30, lineHeight: 1, letterSpacing: '-0.03em', color: surface.ink, marginTop: 4 }}>GITRACE SPEEDWAY</div>
       </div>
@@ -96,7 +96,7 @@ export default function App() {
 
       {/* What the camera shows, and the way back to the TV director */}
       {!atGrid && !atPodium && (
-        <div style={{ position: 'absolute', top: 22, left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 12, background: 'oklch(0.25 0.02 60 / 0.94)', color: 'oklch(0.94 0.01 85)', borderRadius: 10, padding: '10px 16px', fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap' }}>
+        <div className="cam" style={{ position: 'absolute', top: 22, left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 12, background: 'oklch(0.25 0.02 60 / 0.94)', color: 'oklch(0.94 0.01 85)', borderRadius: 10, padding: '10px 16px', fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap' }}>
           {following ? `Following ${following}` : snap.shot.label}
           {following && (
             <button onClick={() => setFollowing(null)} style={{ ...btnStyle, fontSize: 12, padding: '6px 12px', borderRadius: 6, boxShadow: 'none' }}>TV camera</button>
@@ -108,7 +108,7 @@ export default function App() {
       <Hud snap={snap} />
 
       {/* Live order — right rail, under the lap card */}
-      <div style={{ position: 'absolute', right: 22, top: 108 }}>
+      <div className="board" style={{ position: 'absolute', right: 22, top: 108 }}>
         <Leaderboard board={snap.board} metricLabel={snap.metricLabel} player={player} following={following} onFollow={(l) => setFollowing((f) => (f === l ? null : l))} />
       </div>
 
@@ -119,11 +119,11 @@ export default function App() {
         <Overlay>
           <div style={{ fontFamily: font.mono, fontSize: 13, letterSpacing: '0.22em', textTransform: 'uppercase', color: 'oklch(0.72 0.16 75)' }}>Isometric contributor racing</div>
           <h1 style={{ fontFamily: font.display, fontSize: 'clamp(40px, 6vw, 76px)', lineHeight: 0.9, letterSpacing: '-0.03em', color: 'oklch(0.98 0.01 85)', margin: '14px 0 0', textAlign: 'center' }}>GITRACE<br />SPEEDWAY</h1>
-          <p style={{ maxWidth: 560, textAlign: 'center', margin: '20px 0 0', fontSize: 17, lineHeight: 1.5, color: 'oklch(0.82 0.02 80)' }}>
-            Every car is a GitHub account. Commits, PRs and reviews are the engine, and commits fill the tank. Pick a car, choose when to pit, and save your boosts for the right moment. The strongest cars start at the back.
+          <p className="intro" style={{ maxWidth: 560, textAlign: 'center', margin: '20px 0 0', fontSize: 17, lineHeight: 1.5, color: 'oklch(0.82 0.02 80)' }}>
+            Every car is a GitHub account. Commits, PRs and reviews are the engine, and commits fill the tank. Pick a car, choose when to pit, and save your boosts for the right moment. The strongest cars start at the back, and the weakest get the most boosts.
           </p>
           {rosters.length > 0 && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 18, fontSize: 15, fontWeight: 600, color: 'oklch(0.96 0.01 85)' }}>
+            <label style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center', gap: 10, marginTop: 18, fontSize: 15, fontWeight: 600, color: 'oklch(0.96 0.01 85)' }}>
               Race the contributors of
               <select
                 value={roster?.file ?? ''}
@@ -177,7 +177,7 @@ function ZoomControl({ zoom, onChange }: { zoom: number; onChange: (z: number) =
     color: 'oklch(0.94 0.01 85)', fontSize: 18, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
   };
   return (
-    <div style={{ position: 'absolute', right: 22, bottom: 22, display: 'flex', alignItems: 'center', gap: 12, background: 'oklch(0.25 0.02 60 / 0.94)', borderRadius: 10, padding: '12px 16px', color: 'oklch(0.94 0.01 85)', backdropFilter: 'blur(2px)' }}>
+    <div className="zoom" style={{ position: 'absolute', right: 22, bottom: 22, display: 'flex', alignItems: 'center', gap: 12, background: 'oklch(0.25 0.02 60 / 0.94)', borderRadius: 10, padding: '12px 16px', color: 'oklch(0.94 0.01 85)', backdropFilter: 'blur(2px)' }}>
       <span style={{ fontFamily: font.mono, fontSize: 11, letterSpacing: '0.14em', color: 'oklch(0.72 0.03 80)' }}>ZOOM</span>
       <button style={btn} onClick={() => onChange(clamp(zoom - step))} aria-label="Zoom out">−</button>
       <input
@@ -197,7 +197,7 @@ function ZoomControl({ zoom, onChange }: { zoom: number; onChange: (z: number) =
 
 function Overlay({ children }: { children: ReactNode }) {
   return (
-    <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24, background: 'oklch(0.2 0.02 60 / 0.62)', backdropFilter: 'blur(3px)' }}>
+    <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'safe center', overflowY: 'auto', padding: 24, background: 'oklch(0.2 0.02 60 / 0.62)', backdropFilter: 'blur(3px)' }}>
       {children}
     </div>
   );

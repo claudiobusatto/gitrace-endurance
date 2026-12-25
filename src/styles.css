@@ -30,3 +30,38 @@ button {
 }
 /* Clear the ticker and the zoom control when they would touch the panel. */
 @media (max-width: 1240px) { .driver-panel { bottom: 150px; } }
+
+button, select, input { touch-action: manipulation; }
+
+/* Phones: keep the road visible. Upright first, then sideways. */
+@media (max-width: 760px), (max-height: 480px) {
+  .title, .zoom { display: none !important; }
+  .minimap { left: 8px !important; top: 8px !important; width: 128px !important; }
+  .clock { right: 8px !important; top: 8px !important; padding: 8px 12px !important; }
+  .board { right: 8px !important; top: 72px !important; }
+  .board > div { width: 188px !important; padding: 8px !important; }
+  .board .board-head, .board .board-metric { display: none !important; }
+  .board button { grid-template-columns: 24px 8px minmax(0, 1fr) auto !important; gap: 6px !important; padding: 6px !important; }
+  .board button span { font-size: 12px !important; }
+  .board button span:nth-child(2) { width: 8px !important; }
+  .board button span:last-child { width: 46px !important; }
+  .board button:nth-child(n + 6):not([data-me='true']) { display: none !important; }
+  .cam { left: 8px !important; top: 76px !important; transform: none !important; padding: 6px 10px !important; gap: 8px !important; font-size: 13px !important; max-width: calc(100vw - 212px); flex-wrap: wrap; white-space: normal !important; }
+  .cam button { min-height: 40px; }
+  .ticker { left: 8px !important; bottom: 196px !important; }
+  .ticker > :nth-child(n + 2) { display: none !important; }
+  .driver-panel { bottom: 8px; width: calc(100vw - 16px); padding: 12px; }
+  .driver-panel button { min-height: 60px !important; }
+}
+@media (max-height: 480px) and (min-width: 480px) {
+  .driver-panel { left: 8px; transform: none; width: min(400px, calc(100vw - 220px)); padding: 8px 12px; }
+  .driver-panel button { min-height: 48px !important; }
+  .ticker { display: none !important; }
+  .board button { padding: 4px 6px !important; }
+  .cam { left: 146px !important; top: 8px !important; }
+  .intro { display: none; }
+  .car-picker { max-height: 30vh !important; }
+}
+
+/* No keyboard, no key hints. */
+@media (hover: none) and (pointer: coarse) { .key { display: none; } }

@@ -1,9 +1,11 @@
 // The race step — pure rules, no React and no screen coordinates. Every car has
 // its own pace, fuel and track position; the running order is whatever the cars
-// actually do on the circuit. Same field in, same race out: there is no
-// randomness, so a heat can be replayed and tested.
+// actually do on the circuit. All chance comes from the heat's seed: same field,
+// seed and driver in, same race out, so a heat can be replayed and tested.
 
 import type { ChassisModel, Racer } from '../data/types';
+import { fillFor, wantsBoost, wantsStop } from './crew';
+import { bayU, LANE_IN, LANE_OUT } from './pits';
 import { grip, livery, metricValue, score, speed, tier, type Metric } from './score';
 
 // running: on the racing line. limping: out of gas, crawling to the pit line.
@@ -21,14 +23,20 @@ export interface RaceConfig {
   refuelRate: number;
   /** How much of the score-based speed gap reaches the track, 0..1. */
   spread: number;
+  /** How much of the grip gap reaches the track, 0..1. Corners are two thirds of a lap. */
+  cornering: number;
   /** Share of pace lost to a full field-best tank. */
   weight: number;
   /** Share of pace gained in another car's slipstream. */
   draft: number;
+  /** Largest share of pace a car gains or loses with its form of the day. */
+  form: number;
 }
 
 /** Balance, tuned over many generated fields for close races (see race.test.ts). */
-export const BALANCE = { tankMin: 0.9, tankMax: 2, refuelRate: 0.35, spread: 0.08, weight: 0.05, draft: 0.06 };
+export const BALANCE = {
+  tankMin: 2.15, tankMax: 3.5, refuelRate: 0.9, spread: 0.05, cornering: 0.13, weight: 0.03, draft: 0.06, form: 0.01,
+};
 
 /** What a racer brings to the grid. Fixed for the whole heat. */
 export interface Entrant {
@@ -40,6 +48,8 @@ export interface Entrant {
   metric: number;
   /** Top speed, 0.55..1. */
   speed: number;
+  /** Boosts for the heat. Weaker cars get more. */
+  allowance: number;
   /** Fraction of top speed held at the apex, 0.7..1. */
   grip: number;
   /** How a car's commits compare with the field, 0..1. Decides the tank size. */
@@ -66,12 +76,22 @@ export interface RaceCar extends Entrant {
   /** This car's stall, as a box-lane fraction. */
   stallU: number;
   refuelling: boolean;
+  /** Will use its box on this trip down the box lane. */
+  stops: boolean;
+  /** Parked in its box, out of the way of the box lane. */
+  boxed: boolean;
+  /** Pace factor for this heat. */
+  form: number;
+  /** Rival crews: how keen to stop early, 0..1. */
+  eager: number;
   lane: number;
   /** Actual lateral offset; eases toward the lane's offset. */
   off: number;
   finishedAt: number | null;
-  /** Player only: box at the next pass of the line. */
+  /** Box at the next pass of the line. Set by the driver, or by a rival's crew. */
   pitCall: boolean;
+  /** Rivals: the last lap their crew made a decision for. */
+  planned: number;
   /** Boosts left, and seconds left on the one in use. */
   boosts: number;
   boostLeft: number;
@@ -89,6 +109,8 @@ export interface Race {
   leadCd: number;
   pitCd: number;
   lastLap: number;
+  /** The heat's seeded dice, 0..1. */
+  random: () => number;
 }
 
 /** Lateral lane offsets, infield first. */
@@ -98,25 +120,26 @@ export const STEP = 1 / 60;
 
 // Laps between consecutive grid slots, capped so a huge field still fits a lap.
 const GRID_GAP = 0.004;
-// Fuel margin, in laps, a crew wants in hand.
-const RESERVE = 0.02;
 // Out-of-gas cars crawl at this fraction of their pace.
 const LIMP = 0.5;
+// Lap fraction where crews decide, and where cars that will stop head infield.
+const PIT_BOARD = 0.6;
 // The box lane rejoins the circuit at the end of the front stretch, the first
 // of the six equal progress segments in track.ts.
 export const PIT_EXIT = 1 / 6;
 // How fast a car moves along the box lane (lane-fraction per second).
-const PIT_RATE = 0.11;
-// Stall row spread along the lane fraction.
-const STALL_U0 = 0.18;
-const STALL_U1 = 0.84;
+const PIT_RATE = 0.16;
+// Room a car keeps to the next one in the box lane, as a lane fraction.
+export const PIT_GAP = 0.02;
 // Traffic, in laps: look for a way past at LOOK, sit in the queue at FOLLOW.
 const LOOK = 0.012;
 const FOLLOW = 0.005;
 // How far back a car still gets a tow.
 const TOW = 0.03;
-// The player's boost: how many, how long, how much pace, and its fuel burn.
-export const BOOSTS = 5;
+// Boosts: how many for the strongest and the weakest car, how long, how much
+// pace, and the fuel burn.
+const BOOSTS_MIN = 3;
+const BOOSTS_MAX = 8;
 export const BOOST_TIME = 3; // s
 const BOOST_PACE = 0.35;
 const BOOST_BURN = 1.2;
@@ -126,22 +149,35 @@ const CAR_WIDTH = 22; // lateral offset units, with a little air
 
 const frac = (x: number) => x - Math.floor(x);
 
-// Real repos often have one maintainer with most of the commits. Mixing in the
-// rank keeps the rest of the field from all getting the same tiny tank.
+// How a value compares with the field, 0..1. Real repos often have one person
+// far ahead of everyone. Mixing in the rank keeps them in front without leaving
+// the rest of the field all alike at the bottom.
 const RANK_SHARE = 0.8;
-function stamina(racers: Racer[], commits: number, max: number): number {
-  const beaten = racers.filter((o) => o.activity.commits < commits).length / Math.max(1, racers.length - 1);
-  return RANK_SHARE * beaten + (1 - RANK_SHARE) * Math.sqrt(Math.max(0, commits) / max);
+function standing(all: number[], value: number): number {
+  const beaten = all.filter((o) => o < value).length / Math.max(1, all.length - 1);
+  return RANK_SHARE * beaten + (1 - RANK_SHARE) * Math.sqrt(Math.max(0, value) / Math.max(1, ...all));
+}
+
+// Small, fast, seedable generator (mulberry32).
+function dice(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+  };
 }
 
 /** Entrants by strength, highest score first. */
 export function entrants(racers: Racer[], metric: Metric): Entrant[] {
   const scored = racers.map((r) => ({ r, s: score(r.activity) }));
-  const commitsMax = racers.reduce((m, x) => Math.max(m, x.activity.commits), 1);
-  const fieldMax = scored.reduce((m, x) => Math.max(m, x.s), 1);
+  const scores = scored.map((x) => x.s);
+  const commits = racers.map((x) => x.activity.commits);
   scored.sort((a, b) => b.s - a.s);
-  return scored.map(({ r, s }) => {
+  return scored.map(({ r, s }, rank) => {
     const t = tier(s);
+    const weak = rank / Math.max(1, scored.length - 1);
     return {
       login: r.login,
       model: r.model,
@@ -149,9 +185,10 @@ export function entrants(racers: Racer[], metric: Metric): Entrant[] {
       tier: t.n,
       tierName: t.name,
       metric: metricValue(r.activity, metric),
-      speed: speed(s, fieldMax),
+      speed: speed(standing(scores, s), 1),
+      allowance: Math.round(BOOSTS_MIN + (BOOSTS_MAX - BOOSTS_MIN) * weak),
       grip: grip(r.activity.consistency),
-      stamina: stamina(racers, r.activity.commits, commitsMax),
+      stamina: standing(commits, r.activity.commits),
     };
   });
 }
@@ -161,7 +198,8 @@ export function startingGrid(field: Entrant[]): Entrant[] {
   return [...field].reverse();
 }
 
-export function createRace(field: Entrant[], cfg: RaceConfig, player: string | null = null): Race {
+export function createRace(field: Entrant[], cfg: RaceConfig, player: string | null = null, seed = 1): Race {
+  const random = dice(seed);
   const n = field.length;
   const gap = Math.min(GRID_GAP, 1 / Math.max(1, n));
   return {
@@ -181,13 +219,18 @@ export function createRace(field: Entrant[], cfg: RaceConfig, player: string | n
         status: 'running',
         pitTarget: 0,
         pitU: 0,
-        stallU: STALL_U0 + (STALL_U1 - STALL_U0) * (n > 1 ? i / (n - 1) : 0.5),
+        stallU: bayU(i),
         refuelling: false,
+        stops: false,
+        boxed: false,
+        form: 1 + cfg.form * (2 * random() - 1),
+        eager: random(),
         lane,
         off: LANE_OFFSET[lane],
         finishedAt: null,
         pitCall: false,
-        boosts: e.login === player ? BOOSTS : 0,
+        planned: 0,
+        boosts: e.allowance,
         boostLeft: 0,
       };
     }),
@@ -197,6 +240,7 @@ export function createRace(field: Entrant[], cfg: RaceConfig, player: string | n
     leadCd: 0,
     pitCd: 0,
     lastLap: 0,
+    random,
   };
 }
 
@@ -259,23 +303,33 @@ function laneClear(cars: RaceCar[], car: RaceCar, lane: number): boolean {
 
 // Pick a lane and a speed for a car on the circuit, given the traffic ahead.
 function drive(race: Race, car: RaceCar, dt: number): void {
-  const corner = 1 - (1 - car.grip) * bend(car.prog);
+  const corner = 1 - (1 - car.grip) * race.cfg.cornering * bend(car.prog);
   const { pace, weight, draft, tankMax } = race.cfg;
-  let v = pace * racePace(race.cfg, car) * corner * (1 - weight * (car.fuel / tankMax));
+  let v = pace * racePace(race.cfg, car) * car.form * corner * (1 - weight * (car.fuel / tankMax));
   if (car.status === 'limping') v *= LIMP;
   if (car.boostLeft > 0) v *= 1 + BOOST_PACE;
 
   const settled = car.off === LANE_OFFSET[car.lane]; // one lane change at a time
 
-  // Out-of-gas cars pull over to the infield, where the box lane is.
-  if (settled && car.status === 'limping' && car.lane > 0 && laneClear(race.cars, car, car.lane - 1)) car.lane--;
+  // Cars about to stop pull over to the infield, where the box lane starts, and
+  // ease off a little when somebody is in the way.
+  const inbound = car.status === 'limping' || (car.pitCall && car.prog > 0 && frac(car.prog) > PIT_BOARD);
+  if (inbound && settled && car.lane > 0) {
+    if (laneClear(race.cars, car, car.lane - 1)) car.lane--;
+    else v *= 0.88;
+  }
 
   let ahead: RaceCar | null = null;
   let gap = TOW;
   for (const o of race.cars) {
-    if (o === car || o.status === 'pitting') continue;
-    if (o.lane !== car.lane && Math.abs(o.off - car.off) >= CAR_WIDTH) continue;
-    const d = frac(o.prog - car.prog);
+    if (o === car) continue;
+    let d = frac(o.prog - car.prog);
+    if (o.status === 'pitting') {
+      // A car on its way in queues behind those still in the pit entry, from
+      // whatever lane they came: they all end up in the same one.
+      if (!inbound || o.boxed || o.pitU >= LANE_IN) continue;
+      d = Math.max(1e-6, 1 - frac(car.prog) + (along(o) + fan(car)) * PIT_EXIT);
+    } else if (o.lane !== car.lane && Math.abs(o.off - car.off) >= CAR_WIDTH) continue;
     if (d > 0 && d < gap) {
       gap = d;
       ahead = o;
@@ -284,7 +338,7 @@ function drive(race: Race, car: RaceCar, dt: number): void {
   if (ahead && ahead.status === 'running' && car.status === 'running') v *= 1 + draft;
   if (ahead && gap < LOOK && ahead.v < v) {
     const way =
-      settled && car.status === 'running'
+      settled && !inbound
         ? [car.lane - 1, car.lane + 1].find((l) => l >= 0 && l < LANE_OFFSET.length && laneClear(race.cars, car, l))
         : undefined;
     if (way !== undefined) car.lane = way;
@@ -298,18 +352,41 @@ function drive(race: Race, car: RaceCar, dt: number): void {
   car.off += Math.max(-move, Math.min(move, target - car.off));
 }
 
-// Drive to the stall, refuel, drive out, merge. `prog` tracks the parallel
-// stretch of circuit, so a car in the boxes still holds a true race position.
+// How far along the box lane a car is, for spacing. The entry and exit fan out
+// from the lane to the circuit, so cars from outer lanes have further to drive.
+const FAN = 0.023 / 44; // lane fraction per unit of lateral offset
+const fan = (c: RaceCar) => (c.off - LANE_OFFSET[0]) * FAN;
+function along(c: RaceCar): number {
+  const out = fan(c);
+  if (c.pitU < LANE_IN) return c.pitU - out * (1 - c.pitU / LANE_IN);
+  if (c.pitU > LANE_OUT) return c.pitU + out * ((c.pitU - LANE_OUT) / (1 - LANE_OUT));
+  return c.pitU;
+}
+
+// Drive to the box, refuel, pull out, drive on, merge. The lane is one car wide,
+// so cars queue in it and wait for a gap before they pull out. `prog` tracks the
+// parallel stretch of circuit, so a car in the boxes keeps a true race position.
 function pit(race: Race, car: RaceCar, dt: number): void {
-  const { refuelRate } = race.cfg;
   const before = car.prog;
-  if (car.refuelling) {
-    car.fuel += refuelRate * dt;
-    if (car.fuel >= car.fillTo) car.refuelling = false;
+  const inLane = race.cars.filter((o) => o !== car && o.status === 'pitting' && !o.boxed);
+  if (car.boxed) {
+    if (car.refuelling) {
+      car.fuel += race.cfg.refuelRate * dt;
+      if (car.fuel >= car.fillTo) car.refuelling = false;
+    } else if (inLane.every((o) => Math.abs(along(o) - car.pitU) >= PIT_GAP)) {
+      car.boxed = false;
+    }
   } else {
-    const parked = car.fuel >= car.fillTo;
-    car.pitU = Math.min(parked ? 1 : car.stallU, car.pitU + PIT_RATE * dt);
-    if (!parked && car.pitU >= car.stallU) car.refuelling = true;
+    const box = car.stops && car.pitU < car.stallU;
+    let to = Math.min(box ? car.stallU : 1, car.pitU + PIT_RATE * dt);
+    const at = along(car);
+    const steep = car.pitU < LANE_IN || car.pitU > LANE_OUT ? 1 + fan(car) / LANE_IN : 1;
+    for (const o of inLane) {
+      const next = along(o);
+      if (next > at || (next === at && o.slot < car.slot)) to = Math.min(to, car.pitU + (next - PIT_GAP - at) / steep);
+    }
+    car.pitU = Math.max(car.pitU, to);
+    if (box && car.pitU >= car.stallU) car.boxed = car.refuelling = true;
   }
   car.prog = car.pitTarget + car.pitU * PIT_EXIT;
   car.v = (car.prog - before) / dt;
@@ -328,10 +405,12 @@ function raisePit(race: Race, car: RaceCar, text: string): void {
 
 const playerCar = (race: Race) => race.cars.find((c) => c.login === race.player && c.finishedAt === null);
 
+/** Extra fuel, in laps, that one boost burns. */
+const boostFuel = (cfg: RaceConfig) => BOOST_TIME * cfg.pace * (1 + BOOST_PACE) * (BOOST_BURN - 1);
+
 /** Fuel, in laps, to reach the flag with every remaining boost used. */
 export function fuelToFinish(race: Race, car: RaceCar): number {
-  const perBoost = BOOST_TIME * race.cfg.pace * (1 + BOOST_PACE) * (BOOST_BURN - 1);
-  const spare = car.boosts * perBoost + (car.boostLeft / BOOST_TIME) * perBoost;
+  const spare = (car.boosts + car.boostLeft / BOOST_TIME) * boostFuel(race.cfg);
   return Math.max(0, race.cfg.totalLaps - car.prog) + spare;
 }
 
@@ -346,7 +425,12 @@ export function pressPit(race: Race): void {
 /** The player's boost button. */
 export function pressBoost(race: Race): void {
   const car = playerCar(race);
-  if (!car || car.status !== 'running' || car.boosts === 0 || car.boostLeft > 0) return;
+  if (car && canBoost(car)) fire(car);
+}
+
+const canBoost = (car: RaceCar) => car.status === 'running' && car.finishedAt === null && car.boosts > 0 && car.boostLeft === 0;
+
+function fire(car: RaceCar): void {
   car.boosts--;
   car.boostLeft = BOOST_TIME;
 }
@@ -364,6 +448,13 @@ export function stepRace(race: Race, dt: number = STEP): void {
       pit(race, car, dt);
       continue;
     }
+    const mine = car.login === race.player;
+    if (!mine && canBoost(car) && wantsBoost(race, car, boostFuel(race.cfg), dt)) fire(car);
+    const lap = Math.floor(car.prog) + 1;
+    if (!mine && car.status === 'running' && car.planned < lap && lap < totalLaps && car.prog - lap + 1 > PIT_BOARD) {
+      car.planned = lap;
+      car.pitCall = wantsStop(race, car, car.fuel - (lap - car.prog), totalLaps - lap);
+    }
     const before = car.prog;
     drive(race, car, dt);
 
@@ -380,18 +471,17 @@ export function stepRace(race: Race, dt: number = STEP): void {
         raisePit(race, car, `${car.login} runs dry — limping to the pits`);
       }
     }
-    // At the line: box if dry, or if the tank will not last another lap.
+    // At the line: box if dry, or if the driver or the crew calls it.
     const line = Math.floor(car.prog);
     if (line < 1 || line === Math.floor(before) || car.finishedAt !== null) continue;
     const toGo = totalLaps - line;
-    const mine = car.login === race.player;
-    if (car.status === 'limping' || (mine ? car.pitCall : car.fuel < Math.min(1, toGo) + RESERVE)) {
+    if (car.status === 'limping' || car.pitCall) {
       if (car.status === 'running') raisePit(race, car, `${car.login} boxes for fuel`);
       car.status = 'pitting';
       car.pitTarget = line;
       car.pitU = (car.prog - line) / PIT_EXIT; // keep the bit already driven
-      car.refuelling = false;
-      car.fillTo = mine ? car.tank : Math.min(car.tank, toGo + RESERVE);
+      car.fillTo = mine ? car.tank : fillFor(car, toGo, boostFuel(race.cfg));
+      car.stops = car.fuel < car.fillTo;
       car.pitCall = false;
       car.boostLeft = 0;
     }

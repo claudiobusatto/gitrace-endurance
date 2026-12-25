@@ -11,6 +11,7 @@ import { Scenery } from './Scenery';
 import { font } from '../theme';
 
 const CAR_SCALE = 1.15;
+const CAM_RATE = 7.7; // 1/s, how fast the camera closes on its target
 // Default camera zoom. Adjustable live via the on-screen control (App). The
 // circuit's physical size is TRACK_SCALE (world geometry); this is just the lens.
 export const DEFAULT_ZOOM = 0.7;
@@ -64,25 +65,31 @@ function useViewport() {
 export function RaceStage({ snap, focus, zoom = DEFAULT_ZOOM, showSectorLabels = false }: { snap: RaceSnapshot; focus: string[]; zoom?: number; showSectorLabels?: boolean }) {
   const { w, h } = useViewport();
 
-  const fit = Math.min(w / 2500, h / 1200);
+  // Small screens would shrink the cars to dots, so the lens has a floor.
+  const fit = Math.max(0.3, Math.min(w / 2500, h / 1200));
   const k = fit * zoom;
 
   // Camera target = the middle of the cars in focus, smoothed so it glides. When
   // the focus moves to a car far off screen it cuts, as a broadcast would.
-  const cam = useRef<{ x: number; y: number } | null>(null);
+  const cam = useRef<{ x: number; y: number; at: number } | null>(null);
   const inFocus = snap.cars.filter((c) => focus.includes(c.login));
   const target = inFocus.length ? inFocus : snap.cars.slice(0, 1);
   const cx = target.reduce((m, c) => m + c.sx, 0) / (target.length || 1);
   const cy = target.reduce((m, c) => m + c.sy, 0) / (target.length || 1);
   const far = cam.current && Math.hypot(cx - cam.current.x, cy - cam.current.y) * k > w * 0.75;
-  if (!cam.current || far) cam.current = { x: cx, y: cy };
-  cam.current.x += (cx - cam.current.x) * 0.12;
-  cam.current.y += (cy - cam.current.y) * 0.12;
+  const now = performance.now();
+  if (!cam.current || far) cam.current = { x: cx, y: cy, at: now };
+  // Smoothing by time, not by frame, so a slow phone does not lose the car.
+  const glide = 1 - Math.exp((-CAM_RATE * (now - cam.current.at)) / 1000);
+  cam.current.x += (cx - cam.current.x) * glide;
+  cam.current.y += (cy - cam.current.y) * glide;
+  cam.current.at = now;
   const camX = cam.current.x;
   const camY = cam.current.y;
 
   const tx = w / 2 - k * camX;
-  const ty = h / 2 - k * camY;
+  const ty = h * (w <= 760 ? 0.46 : 0.5) - k * camY; // clear the driver panel on phones
+  const tag = Math.min(2.2, Math.max(1, 0.34 / k)); // name tags stay readable when far out
 
   // LOD with hysteresis: a car becomes detailed inside ENTER and only drops back
   // to the marker past EXIT, so cars near the boundary don't flip every frame.
@@ -97,7 +104,7 @@ export function RaceStage({ snap, focus, zoom = DEFAULT_ZOOM, showSectorLabels =
     <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', background: 'oklch(0.72 0.078 141)' }}>
       <div style={{ position: 'absolute', left: 0, top: 0, transformOrigin: '0 0', transform: `translate(${tx}px, ${ty}px) scale(${k})` }}>
         <Scenery />
-        <Track showSectorLabels={showSectorLabels} />
+        <Track colors={snap.cars.map((c) => c.color)} showSectorLabels={showSectorLabels} />
 
         {/* Stable DOM order (keyed by login); paint order via z-index from sy so
             React never reorders/reuses car subtrees between frames. */}
@@ -123,7 +130,7 @@ export function RaceStage({ snap, focus, zoom = DEFAULT_ZOOM, showSectorLabels =
                 {isDet ? <IsoCar model={c.model} color={c.color} tier={c.tier} heading={c.h} scale={CAR_SCALE} /> : <Marker model={c.model} color={c.color} heading={c.h} />}
               </div>
               {tagged && (
-                <div style={{ position: 'absolute', left: 0, top: 0, transform: 'translate(-50%,-50%) translateY(-160px)', whiteSpace: 'nowrap', fontFamily: font.mono, fontSize: 30, fontWeight: 500, color: 'oklch(0.99 0.005 85)', background: 'oklch(0.25 0.02 60)', padding: '7px 15px', borderRadius: 7, display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'stretch' }}>
+                <div style={{ position: 'absolute', left: 0, top: 0, transformOrigin: '50% 100%', transform: `translate(-50%,-100%) translateY(-120px) scale(${tag})`, whiteSpace: 'nowrap', fontFamily: font.mono, fontSize: 30, fontWeight: 500, color: 'oklch(0.99 0.005 85)', background: 'oklch(0.25 0.02 60)', padding: '7px 15px', borderRadius: 7, display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'stretch' }}>
                   <span>{c.login}{c.status === 'pitting' ? '  · PIT' : c.status === 'limping' ? '  · LOW FUEL' : ''}</span>
                   <FuelBar fuel={c.fuel} max={c.maxFuel} />
                 </div>

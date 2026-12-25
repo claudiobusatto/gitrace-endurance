@@ -43,10 +43,10 @@ export function Controls({ p, onPit, onBoost }: { p: PlayerState; onPit: () => v
       </div>
       <div style={{ display: 'flex', gap: 8 }}>
         <button onClick={onPit} disabled={!canPit} aria-pressed={p.pitCall} style={{ ...btn, background: !canPit ? OFF : p.refuelling || p.pitCall ? RED : BLUE }}>
-          {p.refuelling ? 'Go now' : p.pitCall ? 'Cancel stop' : 'Pit this lap'} (P)
+          {p.refuelling ? 'Go now' : p.pitCall ? 'Cancel stop' : 'Pit this lap'}<span className="key"> (P)</span>
         </button>
         <button onClick={onBoost} disabled={!canBoost} style={{ ...btn, background: canBoost || p.boosting ? RED : OFF }}>
-          {p.boosting ? 'Boosting' : `Boost ×${p.boosts}`} (B)
+          {p.boosting ? 'Boosting' : `Boost ×${p.boosts}`}<span className="key"> (B)</span>
         </button>
       </div>
     </div>

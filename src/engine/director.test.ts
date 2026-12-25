@@ -4,7 +4,7 @@ import { direct, type Shot } from './director';
 import { BALANCE, createRace, entrants, standings, startingGrid, stepRace } from './race';
 
 const heat = (n = 22) =>
-  createRace(startingGrid(entrants(generateField(n), 'commits')), { ...BALANCE, totalLaps: 3, pace: 1 / 38.7 });
+  createRace(startingGrid(entrants(generateField(n), 'commits')), { ...BALANCE, totalLaps: 5, pace: 1 / 27.9 });
 
 describe('director', () => {
   it('films two cars that are close, and names the place at stake', () => {

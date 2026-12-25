@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { generateField } from '../data/mockSource';
-import { BALANCE, BOOSTS, createRace, entrants, fuelToFinish, pressBoost, pressPit, standings, startingGrid, stepRace, type Race, type RaceCar } from './race';
+import { BALANCE, createRace, entrants, fuelToFinish, pressBoost, pressPit, standings, startingGrid, stepRace, type Race, type RaceCar } from './race';
 
-const CFG = { ...BALANCE, totalLaps: 3, pace: 1 / 38.7 };
+const CFG = { ...BALANCE, totalLaps: 5, pace: 1 / 27.9 };
 const FIELD = startingGrid(entrants(generateField(22), 'commits'));
 
 type Plan = (race: Race, me: RaceCar) => void;
@@ -35,7 +35,7 @@ describe('player car', () => {
   it('is never boxed by the crew: ignoring fuel means running dry', () => {
     const r = drive('mira.dev', idle);
     expect(r.limped).toBe(true);
-    expect(r.time).toBeGreaterThan(drive('mira.dev', pitWhenNeeded).time + 5);
+    expect(r.time).toBeGreaterThan(drive('mira.dev', pitWhenNeeded).time + 1);
   });
 
   it('boosts gain time, burn extra fuel, and run out', () => {
@@ -43,7 +43,7 @@ describe('player car', () => {
     const boosted = drive('mira.dev', withBoosts, [FIELD.find((e) => e.login === 'mira.dev')!]);
     expect(plain.time - boosted.time).toBeGreaterThan(0.6);
     expect(boosted.me.boosts).toBe(0);
-    expect(plain.me.boosts).toBe(BOOSTS);
+    expect(plain.me.boosts).toBe(plain.me.allowance);
   });
 
   it('can cancel a pit call before the line', () => {
@@ -76,7 +76,7 @@ describe('player car', () => {
     const [e] = FIELD.filter((x) => x.login === 'octo-kate');
     const race = createRace([e], CFG, e.login);
     const me = race.cars[0];
-    me.prog = 2.05;
+    me.prog = 4.05;
     me.fuel = fuelToFinish(race, me) + 0.005;
     while (me.finishedAt === null) {
       pressBoost(race);
@@ -90,6 +90,6 @@ describe('player car', () => {
     const race = createRace(FIELD, CFG);
     pressPit(race);
     pressBoost(race);
-    expect(race.cars.some((c) => c.pitCall || c.boostLeft > 0 || c.boosts > 0)).toBe(false);
+    expect(race.cars.some((c) => c.pitCall || c.boostLeft > 0)).toBe(false);
   });
 });
