@@ -65,3 +65,7 @@ button, select, input { touch-action: manipulation; }
 
 /* No keyboard, no key hints. */
 @media (hover: none) and (pointer: coarse) { .key { display: none; } }
+
+/* Own compositor layers. Otherwise these share one huge layer with the world,
+   and the browser sometimes skips painting them. */
+.driver-panel, .ticker, .minimap, .title { will-change: transform; }
