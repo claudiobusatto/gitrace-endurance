@@ -5,12 +5,12 @@ import type { RaceSnapshot } from '../engine/sim';
 import { font } from '../theme';
 
 export function Hud({ snap }: { snap: RaceSnapshot }) {
-  const sector = snap.phase === 'checkered' || snap.phase === 'podium' ? 'FINISH' : 'SECTOR T1-2';
+  const sector = snap.phase === 'checkered' || snap.phase === 'podium' ? ' · FINISH' : '';
   return (
     <>
       <div style={{ position: 'absolute', right: 22, top: 22, background: 'oklch(0.25 0.02 60 / 0.94)', color: 'oklch(0.94 0.01 85)', borderRadius: 10, padding: '14px 18px', textAlign: 'right' }}>
         <div style={{ fontFamily: font.mono, fontSize: 11, letterSpacing: '0.14em', color: 'oklch(0.72 0.03 80)' }}>
-          LAP {snap.lap}/{snap.totalLaps} · {sector}
+          LAP {snap.lap}/{snap.totalLaps}{sector}
         </div>
         <div style={{ fontFamily: font.mono, fontSize: 22, fontWeight: 600, marginTop: 6 }}>
           {snap.clock}

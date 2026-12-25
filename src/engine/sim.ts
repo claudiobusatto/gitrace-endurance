@@ -4,9 +4,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChassisModel, Racer } from '../data/types';
 import {
-  createRace, currentLap, entrants, gapLabel, standings, stepRace, PIT_EXIT, STEP,
+  BALANCE, createRace, currentLap, entrants, gapLabel, standings, startingGrid, stepRace, PIT_EXIT, STEP,
   type CarStatus, type Race, type RaceCar, type RaceConfig,
 } from './race';
+import { direct, type Shot } from './director';
 import { type Metric, METRIC_LABEL } from './score';
 import { sampleLoop, iso, TRACK_SCALE } from './track';
 
@@ -20,7 +21,7 @@ export interface CarState {
   sx: number;
   sy: number;
   h: number;
-  /** Commits-as-fuel: current level and the bar's full mark. */
+  /** Fuel on board and tank size, in laps. Commits decide the tank size. */
   fuel: number;
   maxFuel: number;
   status: CarStatus;
@@ -52,6 +53,8 @@ export interface RaceSnapshot {
   cars: CarState[];
   board: BoardRow[];
   events: RaceEvent[];
+  /** What the TV director wants on camera. */
+  shot: Shot;
 }
 
 export interface RaceOptions {
@@ -59,12 +62,6 @@ export interface RaceOptions {
   metric?: Metric;
   /** Laps per second at top speed. */
   pace?: number;
-  /** Commits (fuel) burned per lap. */
-  fuelPerLap?: number;
-  /** Commits refuelled per second while parked in the box. */
-  refuelRate?: number;
-  /** Commits (fuel) needed before a parked car may rejoin the circuit. */
-  rejoinFuel?: number;
 }
 
 // Rows shown on the live-order board (the field can be hundreds deep).
@@ -113,7 +110,7 @@ function fmtClock(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
 }
 
-function snapshot(race: Race, phase: Phase, metric: Metric, events: RaceEvent[]): RaceSnapshot {
+function snapshot(race: Race, phase: Phase, metric: Metric, events: RaceEvent[], shot: Shot | null): RaceSnapshot {
   const order = standings(race);
   return {
     phase,
@@ -123,7 +120,7 @@ function snapshot(race: Race, phase: Phase, metric: Metric, events: RaceEvent[])
     metricLabel: METRIC_LABEL[metric],
     cars: race.cars.map((c) => ({
       login: c.login, model: c.model, color: c.color, tier: c.tier, ...place(c),
-      fuel: Math.round(c.fuel), maxFuel: c.maxFuel, status: c.status,
+      fuel: c.fuel, maxFuel: c.tank, status: c.status,
     })),
     board: order.slice(0, BOARD_N).map((c, i) => ({
       pos: i + 1,
@@ -135,33 +132,31 @@ function snapshot(race: Race, phase: Phase, metric: Metric, events: RaceEvent[])
       pit: c.status !== 'running',
     })),
     events,
+    shot: shot ?? direct(race, null),
   };
 }
 
 export function useRaceSim(racers: Racer[], opts: RaceOptions = {}) {
-  const totalLaps = opts.totalLaps ?? 2;
+  const totalLaps = opts.totalLaps ?? 3;
   const metric = opts.metric ?? 'commits';
   // Derived from TRACK_SCALE so on-screen car speed stays constant as the circuit
   // grows (a bigger track just means a longer lap, not teleporting cars).
   const pace = opts.pace ?? 1 / (4.3 * TRACK_SCALE);
-  const fuelPerLap = opts.fuelPerLap ?? 55;
-  const refuelRate = opts.refuelRate ?? 45;
-  const rejoinFuel = opts.rejoinFuel ?? 100;
 
   const newRace = useMemo(() => {
-    const field = entrants(racers, metric);
-    const cfg: RaceConfig = { totalLaps, pace, fuelPerLap, refuelRate, rejoinFuel };
+    const field = startingGrid(entrants(racers, metric));
+    const cfg: RaceConfig = { ...BALANCE, totalLaps, pace };
     return () => createRace(field, cfg);
-  }, [racers, metric, totalLaps, pace, fuelPerLap, refuelRate, rejoinFuel]);
+  }, [racers, metric, totalLaps, pace]);
 
-  const [snap, setSnap] = useState<RaceSnapshot>(() => snapshot(newRace(), 'grid', metric, []));
+  const [snap, setSnap] = useState<RaceSnapshot>(() => snapshot(newRace(), 'grid', metric, [], null));
   const [running, setRunning] = useState(false);
   const raf = useRef(0);
 
   const reset = useCallback(() => {
     cancelAnimationFrame(raf.current);
     setRunning(false);
-    setSnap(snapshot(newRace(), 'grid', metric, []));
+    setSnap(snapshot(newRace(), 'grid', metric, [], null));
   }, [newRace, metric]);
 
   // Back to the grid whenever the field or the rules change.
@@ -178,6 +173,7 @@ export function useRaceSim(racers: Racer[], opts: RaceOptions = {}) {
 
     let phase: Phase = 'grid';
     let hold = 0;
+    let shot: Shot | null = null;
     let evId = 0;
     let events: RaceEvent[] = [];
     const push = (text: string, color: string) => {
@@ -192,6 +188,7 @@ export function useRaceSim(racers: Racer[], opts: RaceOptions = {}) {
         return;
       }
       stepRace(race);
+      shot = direct(race, shot);
       for (const e of race.events.splice(0)) push(e.text, e.color);
       const finished = race.cars.filter((c) => c.finishedAt !== null).length;
       if (phase === 'racing' && finished > 0) {
@@ -213,7 +210,7 @@ export function useRaceSim(racers: Racer[], opts: RaceOptions = {}) {
         tick();
         owed -= STEP;
       }
-      setSnap(snapshot(race, phase, metric, events));
+      setSnap(snapshot(race, phase, metric, events, shot));
       if (phase === 'podium') {
         setRunning(false);
         return;

@@ -1,5 +1,5 @@
 // The race world — a large circuit under a close broadcast camera that tracks
-// the pack. Cars are painted in sy-ascending order (far cars first) so there
+// the cars in `focus`. Cars are painted in sy-ascending order (far cars first) so there
 // are no z-index fights (Design System §02).
 
 import { useEffect, useRef, useState } from 'react';
@@ -61,19 +61,21 @@ function useViewport() {
   return v;
 }
 
-export function RaceStage({ snap, zoom = DEFAULT_ZOOM, showSectorLabels = false }: { snap: RaceSnapshot; zoom?: number; showSectorLabels?: boolean }) {
+export function RaceStage({ snap, focus, zoom = DEFAULT_ZOOM, showSectorLabels = false }: { snap: RaceSnapshot; focus: string[]; zoom?: number; showSectorLabels?: boolean }) {
   const { w, h } = useViewport();
 
   const fit = Math.min(w / 2500, h / 1200);
   const k = fit * zoom;
 
-  // Camera target = the leader (P1), smoothed so it glides instead of snapping.
+  // Camera target = the middle of the cars in focus, smoothed so it glides. When
+  // the focus moves to a car far off screen it cuts, as a broadcast would.
   const cam = useRef<{ x: number; y: number } | null>(null);
-  const leaderLogin = snap.board[0]?.login;
-  const leader = snap.cars.find((c) => c.login === leaderLogin) ?? snap.cars[0];
-  const cx = leader?.sx ?? 0;
-  const cy = leader?.sy ?? 0;
-  if (!cam.current) cam.current = { x: cx, y: cy };
+  const inFocus = snap.cars.filter((c) => focus.includes(c.login));
+  const target = inFocus.length ? inFocus : snap.cars.slice(0, 1);
+  const cx = target.reduce((m, c) => m + c.sx, 0) / (target.length || 1);
+  const cy = target.reduce((m, c) => m + c.sy, 0) / (target.length || 1);
+  const far = cam.current && Math.hypot(cx - cam.current.x, cy - cam.current.y) * k > w * 0.75;
+  if (!cam.current || far) cam.current = { x: cx, y: cy };
   cam.current.x += (cx - cam.current.x) * 0.12;
   cam.current.y += (cy - cam.current.y) * 0.12;
   const camX = cam.current.x;

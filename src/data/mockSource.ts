@@ -8,27 +8,27 @@ const FIELD: Racer[] = [
   {
     login: 'octo-kate',
     model: 'proto',
-    activity: { commits: 20, mergedPrs: 130, reviews: 170, issuesClosed: 60, streakDays: 31, consistency: 0.96 },
+    activity: { commits: 640, mergedPrs: 130, reviews: 170, issuesClosed: 60, streakDays: 31, consistency: 0.96 },
   },
   {
     login: 'vlad-r',
     model: 'formula',
-    activity: { commits: 20, mergedPrs: 120, reviews: 150, issuesClosed: 55, streakDays: 28, consistency: 0.85 },
+    activity: { commits: 600, mergedPrs: 120, reviews: 150, issuesClosed: 55, streakDays: 28, consistency: 0.85 },
   },
   {
     login: 'mira.dev',
     model: 'gt3',
-    activity: { commits: 20, mergedPrs: 48, reviews: 70, issuesClosed: 22, streakDays: 14, consistency: 0.72 },
+    activity: { commits: 300, mergedPrs: 48, reviews: 70, issuesClosed: 22, streakDays: 14, consistency: 0.72 },
   },
   {
     login: 't-nguyen',
     model: 'gt3',
-    activity: { commits: 20, mergedPrs: 36, reviews: 50, issuesClosed: 16, streakDays: 9, consistency: 0.6 },
+    activity: { commits: 250, mergedPrs: 36, reviews: 50, issuesClosed: 16, streakDays: 9, consistency: 0.6 },
   },
   {
     login: 'pixelhen',
     model: 'stock',
-    activity: { commits: 20, mergedPrs: 14, reviews: 18, issuesClosed: 6, streakDays: 5, consistency: 0.5 },
+    activity: { commits: 120, mergedPrs: 14, reviews: 18, issuesClosed: 6, streakDays: 5, consistency: 0.5 },
   },
   {
     login: 'first-pr-ftw',
@@ -58,7 +58,7 @@ export function generateField(n: number): Racer[] {
       login: `racer-${String(i).padStart(3, '0')}`,
       model: MODELS[i % MODELS.length],
       activity: {
-        commits: Math.round(20 + 0 * f + r * 30),
+        commits: Math.round(20 + 560 * f + r * 30),
         mergedPrs: Math.round(2 + 110 * f + r * 8),
         reviews: Math.round(140 * f + r * 10),
         issuesClosed: Math.round(55 * f + r * 5),
@@ -73,7 +73,7 @@ export function generateField(n: number): Racer[] {
 /** A grid of a given size (mock). Rings the whole circuit. */
 export class FieldSource implements RacerSource {
   readonly id = 'grid';
-  constructor(private readonly n: number) { }
+  constructor(private readonly n: number) {}
   async list(): Promise<Racer[]> {
     return generateField(this.n);
   }

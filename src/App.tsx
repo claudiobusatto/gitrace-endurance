@@ -8,6 +8,7 @@ import { FieldSource } from './data/mockSource';
 import { useRaceSim } from './engine/sim';
 import { RaceStage, DEFAULT_ZOOM, ZOOM_MIN, ZOOM_MAX } from './render/RaceStage';
 import { Leaderboard } from './render/Leaderboard';
+import { Minimap } from './render/Minimap';
 import { Podium } from './render/Podium';
 import { Hud } from './render/Hud';
 import { font, surface } from './theme';
@@ -30,12 +31,15 @@ export default function App() {
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
 
   const { snap, running, start } = useRaceSim(racers);
+  // null = the TV director picks the shot.
+  const [following, setFollowing] = useState<string | null>(null);
+  const focus = following ? [following] : snap.shot.logins;
   const atGrid = snap.phase === 'grid';
   const atPodium = snap.phase === 'podium';
 
   return (
     <div style={{ position: 'fixed', inset: 0, overflow: 'hidden', background: surface.canvas }}>
-      <RaceStage snap={snap} zoom={zoom} />
+      <RaceStage snap={snap} focus={focus} zoom={zoom} />
 
       <ZoomControl zoom={zoom} onChange={setZoom} />
 
@@ -45,12 +49,24 @@ export default function App() {
         <div style={{ fontFamily: font.display, fontSize: 30, lineHeight: 1, letterSpacing: '-0.03em', color: surface.ink, marginTop: 4 }}>GITRACE SPEEDWAY</div>
       </div>
 
+      <Minimap snap={snap} focus={focus} />
+
+      {/* What the camera shows, and the way back to the TV director */}
+      {!atGrid && !atPodium && (
+        <div style={{ position: 'absolute', top: 22, left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 12, background: 'oklch(0.25 0.02 60 / 0.94)', color: 'oklch(0.94 0.01 85)', borderRadius: 10, padding: '10px 16px', fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap' }}>
+          {following ? `Following ${following}` : snap.shot.label}
+          {following && (
+            <button onClick={() => setFollowing(null)} style={{ ...btnStyle, fontSize: 12, padding: '6px 12px', borderRadius: 6, boxShadow: 'none' }}>TV camera</button>
+          )}
+        </div>
+      )}
+
       {/* HUD: lap/timer top-right, event ticker bottom-left */}
       <Hud snap={snap} />
 
       {/* Live order — right rail, under the lap card */}
       <div style={{ position: 'absolute', right: 22, top: 108 }}>
-        <Leaderboard board={snap.board} metricLabel={snap.metricLabel} />
+        <Leaderboard board={snap.board} metricLabel={snap.metricLabel} following={following} onFollow={(l) => setFollowing((f) => (f === l ? null : l))} />
       </div>
 
       {/* Start / title screen */}
@@ -59,7 +75,7 @@ export default function App() {
           <div style={{ fontFamily: font.mono, fontSize: 13, letterSpacing: '0.22em', textTransform: 'uppercase', color: 'oklch(0.72 0.16 75)' }}>Isometric contributor racing</div>
           <h1 style={{ fontFamily: font.display, fontSize: 'clamp(48px, 8vw, 104px)', lineHeight: 0.9, letterSpacing: '-0.03em', color: 'oklch(0.98 0.01 85)', margin: '14px 0 0', textAlign: 'center' }}>GITRACE<br />SPEEDWAY</h1>
           <p style={{ maxWidth: 560, textAlign: 'center', margin: '20px 0 0', fontSize: 17, lineHeight: 1.5, color: 'oklch(0.82 0.02 80)' }}>
-            Every car is a GitHub account. Commits, PRs and reviews are the engine — the field runs as one draft train, and your activity decides your slot in it.
+            Every car is a GitHub account. Commits, PRs and reviews are the engine, and commits fill the tank. The strongest cars start at the back: can they get through in time?
           </p>
           <button onClick={start} disabled={!racers.length} style={{ ...btnStyle, marginTop: 30, opacity: racers.length ? 1 : 0.5 }}>
             Start heat
