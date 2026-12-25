@@ -1,10 +1,12 @@
 // GITRACE Speedway — full-screen game shell. The circuit fills the viewport;
 // title, HUD, live order and podium are overlays on top of the world. Roster
-// comes from a RacerSource (mock now, GitHub later).
+// comes from a RacerSource: a fetched GitHub repo, or mock cars.
 
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { GitHubSource, listRosters, type RosterInfo } from './data/githubSource';
 import type { Racer } from './data/types';
 import { FieldSource } from './data/mockSource';
+import { score } from './engine/score';
 import { useRaceSim } from './engine/sim';
 import { RaceStage, DEFAULT_ZOOM, ZOOM_MIN, ZOOM_MAX } from './render/RaceStage';
 import { Leaderboard } from './render/Leaderboard';
@@ -16,7 +18,7 @@ import { Hud } from './render/Hud';
 import { font, surface } from './theme';
 
 const CARS = 22;
-const source = new FieldSource(CARS);
+const mock = new FieldSource(CARS);
 
 const btnStyle: CSSProperties = {
   fontFamily: font.mono, fontSize: 14, letterSpacing: '0.1em', textTransform: 'uppercase',
@@ -25,15 +27,37 @@ const btnStyle: CSSProperties = {
 };
 
 export default function App() {
+  const [rosters, setRosters] = useState<RosterInfo[]>([]);
+  const [roster, setRoster] = useState<RosterInfo | null>(null); // null = mock cars
   const [racers, setRacers] = useState<Racer[]>([]);
-  useEffect(() => {
-    source.list().then(setRacers);
+  const [error, setError] = useState('');
+  // The car you drive; null = just watch.
+  const [player, setPlayer] = useState<string | null>(null);
+
+  const choose = useCallback((next: RosterInfo | null) => {
+    const source = next ? new GitHubSource(next, CARS) : mock;
+    return source.list().then(
+      (list) => {
+        setRoster(next);
+        setRacers(list);
+        setError('');
+        // Start in the fourth-strongest car: it can win, but only if driven well.
+        const byScore = [...list].sort((a, b) => score(b.activity) - score(a.activity));
+        setPlayer(byScore[Math.min(3, byScore.length - 1)]?.login ?? null);
+      },
+      (e: Error) => setError(e.message),
+    );
   }, []);
+
+  useEffect(() => {
+    listRosters().then((list) => {
+      setRosters(list);
+      return choose(list[0] ?? null);
+    });
+  }, [choose]);
 
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
 
-  // The car you drive; null = just watch.
-  const [player, setPlayer] = useState<string | null>('t-nguyen');
   const { snap, slots, running, start, reset, pit, boost } = useRaceSim(racers, player);
   // null = the TV director picks the shot.
   const [following, setFollowing] = useState<string | null>(null);
@@ -98,12 +122,26 @@ export default function App() {
           <p style={{ maxWidth: 560, textAlign: 'center', margin: '20px 0 0', fontSize: 17, lineHeight: 1.5, color: 'oklch(0.82 0.02 80)' }}>
             Every car is a GitHub account. Commits, PRs and reviews are the engine, and commits fill the tank. Pick a car, choose when to pit, and save your boosts for the right moment. The strongest cars start at the back.
           </p>
+          {rosters.length > 0 && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 18, fontSize: 15, fontWeight: 600, color: 'oklch(0.96 0.01 85)' }}>
+              Race the contributors of
+              <select
+                value={roster?.file ?? ''}
+                onChange={(e) => choose(rosters.find((r) => r.file === e.target.value) ?? null)}
+                style={{ font: 'inherit', minHeight: 44, padding: '0 12px', borderRadius: 7, border: 'none', background: 'oklch(0.98 0.01 85)', color: 'oklch(0.25 0.02 60)' }}
+              >
+                {rosters.map((r) => <option key={r.file} value={r.file}>{r.repo}, last {r.days} days</option>)}
+                <option value="">Mock cars</option>
+              </select>
+            </label>
+          )}
+          {error && <p role="alert" style={{ color: 'oklch(0.85 0.12 60)', margin: '12px 0 0' }}>{error}</p>}
           <CarPicker grid={slots} value={player} onChange={setPlayer} />
           <button onClick={startHeat} disabled={!racers.length} style={{ ...btnStyle, marginTop: 30, opacity: racers.length ? 1 : 0.5 }}>
             Start heat
           </button>
           <div style={{ fontFamily: font.mono, fontSize: 12, color: 'oklch(0.72 0.03 80)', marginTop: 16 }}>
-            {source.id} roster · {racers.length} cars · {snap.totalLaps} laps
+            {roster ? roster.repo : 'mock'} roster · {racers.length} cars · {snap.totalLaps} laps
           </div>
         </Overlay>
       )}

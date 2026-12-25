@@ -28,7 +28,7 @@ export interface RaceConfig {
 }
 
 /** Balance, tuned over many generated fields for close races (see race.test.ts). */
-export const BALANCE = { tankMin: 0.8, tankMax: 2.1, refuelRate: 0.35, spread: 0.08, weight: 0.05, draft: 0.06 };
+export const BALANCE = { tankMin: 0.9, tankMax: 2, refuelRate: 0.35, spread: 0.08, weight: 0.05, draft: 0.06 };
 
 /** What a racer brings to the grid. Fixed for the whole heat. */
 export interface Entrant {
@@ -42,7 +42,7 @@ export interface Entrant {
   speed: number;
   /** Fraction of top speed held at the apex, 0.7..1. */
   grip: number;
-  /** Commits as a share of the field's best, 0..1. Decides the tank size. */
+  /** How a car's commits compare with the field, 0..1. Decides the tank size. */
   stamina: number;
 }
 
@@ -126,6 +126,14 @@ const CAR_WIDTH = 22; // lateral offset units, with a little air
 
 const frac = (x: number) => x - Math.floor(x);
 
+// Real repos often have one maintainer with most of the commits. Mixing in the
+// rank keeps the rest of the field from all getting the same tiny tank.
+const RANK_SHARE = 0.8;
+function stamina(racers: Racer[], commits: number, max: number): number {
+  const beaten = racers.filter((o) => o.activity.commits < commits).length / Math.max(1, racers.length - 1);
+  return RANK_SHARE * beaten + (1 - RANK_SHARE) * Math.sqrt(Math.max(0, commits) / max);
+}
+
 /** Entrants by strength, highest score first. */
 export function entrants(racers: Racer[], metric: Metric): Entrant[] {
   const scored = racers.map((r) => ({ r, s: score(r.activity) }));
@@ -143,8 +151,7 @@ export function entrants(racers: Racer[], metric: Metric): Entrant[] {
       metric: metricValue(r.activity, metric),
       speed: speed(s, fieldMax),
       grip: grip(r.activity.consistency),
-      // Square root, so a modest history still buys a useful tank.
-      stamina: Math.sqrt(Math.max(0, r.activity.commits) / commitsMax),
+      stamina: stamina(racers, r.activity.commits, commitsMax),
     };
   });
 }
@@ -320,6 +327,13 @@ function raisePit(race: Race, car: RaceCar, text: string): void {
 }
 
 const playerCar = (race: Race) => race.cars.find((c) => c.login === race.player && c.finishedAt === null);
+
+/** Fuel, in laps, to reach the flag with every remaining boost used. */
+export function fuelToFinish(race: Race, car: RaceCar): number {
+  const perBoost = BOOST_TIME * race.cfg.pace * (1 + BOOST_PACE) * (BOOST_BURN - 1);
+  const spare = car.boosts * perBoost + (car.boostLeft / BOOST_TIME) * perBoost;
+  return Math.max(0, race.cfg.totalLaps - car.prog) + spare;
+}
 
 /** The player's pit button: call or cancel a stop, or leave the box early. */
 export function pressPit(race: Race): void {

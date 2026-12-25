@@ -3,8 +3,14 @@
 import type { GridSlot } from '../engine/sim';
 import { font } from '../theme';
 
-// The grid is reversed, so the back of it holds the strongest cars.
-const level = (slot: number, n: number) => (slot >= (n * 2) / 3 ? 'easy' : slot >= n / 3 ? 'medium' : 'hard');
+// Speed and tank size both decide how hard a car is. The grid is reversed, so
+// a later slot means a faster car.
+function level(car: GridSlot, grid: GridSlot[]): string {
+  const last = Math.max(1, grid.length - 1);
+  const tank = grid.filter((c) => c.tank < car.tank).length / last;
+  const ease = (car.slot / last + tank) / 2;
+  return ease >= 0.67 ? 'easy' : ease >= 0.33 ? 'medium' : 'hard';
+}
 
 const cell = {
   display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, padding: '6px 10px', borderRadius: 7,
@@ -25,7 +31,7 @@ export function CarPicker({ grid, value, onChange }: { grid: GridSlot[]; value: 
           <span style={{ minWidth: 0 }}>
             <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.login}</span>
             <span style={{ display: 'block', fontFamily: font.mono, fontSize: 11, fontWeight: 400, color: 'oklch(0.82 0.02 80)' }}>
-              P{c.slot + 1} · {c.tank.toFixed(1)} laps · {level(c.slot, grid.length)}
+              P{c.slot + 1} · {c.tank.toFixed(1)} laps · {level(c, grid)}
             </span>
           </span>
         </button>

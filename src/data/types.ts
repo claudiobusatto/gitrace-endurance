@@ -18,10 +18,7 @@ export interface Racer {
   activity: Activity;
 }
 
-/**
- * A pluggable roster provider. MockSource ships now; GitHubSource slots in
- * behind the same interface once wired to the API.
- */
+/** A pluggable roster provider: mock cars, or a repo's real contributors. */
 export interface RacerSource {
   readonly id: string;
   list(): Promise<Racer[]>;

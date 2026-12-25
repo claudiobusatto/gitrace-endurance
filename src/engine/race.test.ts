@@ -112,6 +112,12 @@ describe('fuel and pit stops', () => {
     expect(race.cars[1].tank).toBeLessThan(race.cars[0].tank);
   });
 
+  it('spreads tanks across the field when one person has most commits', () => {
+    const race = make([1000, 9, 6, 3, 1].map((commits, i) => racer(`r${i}`, { commits })));
+    const tanks = race.cars.map((c) => c.tank);
+    expect(tanks[1] - tanks[4]).toBeGreaterThan(0.5);
+  });
+
   it('boxes before running dry when the tank lasts a lap', () => {
     const seen = new Set<string>();
     run(solo(1), allHome, (r) => seen.add(r.cars[0].status));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateField } from '../data/mockSource';
-import { BALANCE, BOOSTS, createRace, entrants, pressBoost, pressPit, standings, startingGrid, stepRace, type Race, type RaceCar } from './race';
+import { BALANCE, BOOSTS, createRace, entrants, fuelToFinish, pressBoost, pressPit, standings, startingGrid, stepRace, type Race, type RaceCar } from './race';
 
 const CFG = { ...BALANCE, totalLaps: 3, pace: 1 / 38.7 };
 const FIELD = startingGrid(entrants(generateField(22), 'commits'));
@@ -70,6 +70,20 @@ describe('player car', () => {
       return me.fuel;
     };
     expect(fuelOut(true)).toBeLessThan(fuelOut(false) - 0.5);
+  });
+
+  it('can use every boost on the fuel the panel asks for', () => {
+    const [e] = FIELD.filter((x) => x.login === 'octo-kate');
+    const race = createRace([e], CFG, e.login);
+    const me = race.cars[0];
+    me.prog = 2.05;
+    me.fuel = fuelToFinish(race, me) + 0.005;
+    while (me.finishedAt === null) {
+      pressBoost(race);
+      stepRace(race);
+      expect(me.status).toBe('running');
+    }
+    expect(me.boosts).toBe(0);
   });
 
   it('leaves buttons without effect for a spectator', () => {

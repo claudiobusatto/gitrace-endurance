@@ -1,44 +1,57 @@
-import type { ChassisModel, Racer, RacerSource } from './types';
+import { score } from '../engine/score';
+import type { Activity, ChassisModel, Racer, RacerSource } from './types';
 
-export interface GitHubSourceOptions {
-  /** owner/name of the repo whose contributors race. */
+/** One entry of public/rosters/index.json, written by scripts/fetch-roster.mjs. */
+export interface RosterInfo {
   repo: string;
-  /** Personal access token — optional, but without it the API rate limit is 60/h. */
-  token?: string;
-  /** How far back activity is counted, in days. */
-  windowDays?: number;
+  days: number;
+  file: string;
+  fetchedAt: string;
+}
+
+const base = `${import.meta.env.BASE_URL}rosters/`;
+const SIGNALS = ['commits', 'mergedPrs', 'reviews', 'issuesClosed', 'streakDays', 'consistency'] as const;
+
+/** Rosters fetched so far, newest first. Empty when the script never ran. */
+export async function listRosters(): Promise<RosterInfo[]> {
+  try {
+    const res = await fetch(`${base}index.json`);
+    const list: unknown = res.ok ? await res.json() : [];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return []; // the dev server answers a missing file with a page, not JSON
+  }
 }
 
 /**
- * Real-data roster provider. Implements the same RacerSource seam as MockSource
- * so it drops into <App/> without touching the engine or renderers.
- *
- * NOT wired to the network yet — this is the documented adapter boundary.
- * To finish it, `list()` should:
- *   1. GET /repos/{repo}/contributors                  -> the field (top N)
- *   2. Per contributor, aggregate over `windowDays`:
- *        - commits        GET /repos/{repo}/commits?author=&since=
- *        - merged PRs      GraphQL search: author, is:merged
- *        - reviews         GraphQL: contributions -> pullRequestReviews
- *        - issues closed   GraphQL search: assignee/closer
- *        - streakDays      contributionCalendar -> longest active run
- *        - consistency     stdev of daily activity -> 0..1
- *   3. Map each contributor to an Activity and pick a chassis `model`
- *      (e.g. by dominant signal) — see `pickModel` below.
- *
- * The score/speed/tier/livery maths in engine/score.ts then apply unchanged.
+ * Real contributors of one repo. The browser never talks to GitHub: it reads a
+ * roster file made beforehand by `npm run roster -- owner/name`.
  */
 export class GitHubSource implements RacerSource {
-  readonly id = 'github';
-  constructor(private readonly opts: GitHubSourceOptions) {}
+  readonly id: string;
+  constructor(
+    private readonly info: RosterInfo,
+    private readonly cars: number,
+  ) {
+    this.id = info.repo;
+  }
 
   async list(): Promise<Racer[]> {
-    void this.opts;
-    throw new Error(
-      'GitHubSource.list() is not implemented yet. See the TODO in githubSource.ts — ' +
-        'wire the GitHub REST/GraphQL calls, then this drops in behind RacerSource.',
-    );
+    const res = await fetch(base + encodeURIComponent(this.info.file));
+    if (!res.ok) throw new Error(`Could not load the roster for ${this.info.repo}`);
+    return toRacers(await res.json(), this.cars);
   }
+}
+
+/** The strongest `cars` contributors of a roster file, each with a chassis. */
+export function toRacers(roster: { racers?: { login: string; activity: Activity }[] }, cars: number): Racer[] {
+  const ok = (roster.racers ?? []).filter(
+    (r) => typeof r?.login === 'string' && SIGNALS.every((k) => Number.isFinite(r.activity?.[k])),
+  );
+  return ok
+    .map((r) => ({ login: r.login, activity: r.activity, model: pickModel(r.activity) }))
+    .sort((a, b) => score(b.activity) - score(a.activity))
+    .slice(0, cars);
 }
 
 /** Suggested chassis mapping from a contributor's dominant signal. */

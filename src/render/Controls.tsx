@@ -13,11 +13,12 @@ const OFF = 'oklch(0.38 0.02 60)';
 
 function hint(p: PlayerState): string {
   if (p.finished) return `Finished P${p.pos}`;
-  if (p.refuelling) return p.fuel >= p.toGo ? 'Enough to finish. Go!' : 'Refuelling. Leave early or fill up?';
+  if (p.refuelling) return p.fuel >= p.need ? 'Enough to finish. Go!' : 'Refuelling. Leave early or fill up?';
   if (p.status === 'pitting') return 'In the box lane';
   if (p.status === 'limping') return 'Out of fuel. Crawling to the pits';
   if (p.pitCall) return 'Boxing at the end of this lap';
-  if (p.fuel >= p.toGo) return 'Enough fuel to finish';
+  if (p.fuel >= p.need) return 'Enough fuel to finish';
+  if (p.toGo <= p.toLine + 0.001) return p.fuel >= p.toGo ? 'Save fuel: too low for every boost' : 'You will run dry before the flag';
   return p.fuel < p.toLine ? 'You will run dry before the pits' : p.fuel < p.toLine + 1 ? 'Pit this lap or run dry' : 'You need one more stop';
 }
 
@@ -26,7 +27,7 @@ export function Controls({ p, onPit, onBoost }: { p: PlayerState; onPit: () => v
   const lastLap = p.toGo <= p.toLine + 0.001; // the next line is the flag
   const canPit = !p.finished && (p.refuelling || (p.status === 'running' && !lastLap));
   const canBoost = !p.finished && p.status === 'running' && p.boosts > 0 && !p.boosting;
-  const short = p.fuel < p.toGo;
+  const short = p.fuel < p.need;
   return (
     <div className="driver-panel">
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 14, fontWeight: 600 }}>
@@ -35,7 +36,7 @@ export function Controls({ p, onPit, onBoost }: { p: PlayerState; onPit: () => v
       </div>
       <div style={{ position: 'relative', height: 12, borderRadius: 6, background: OFF, margin: '10px 0 6px', overflow: 'hidden' }}>
         <div style={{ height: '100%', width: pct(p.fuel), background: short ? 'oklch(0.72 0.16 75)' : 'oklch(0.65 0.17 148)' }} />
-        {p.toGo < p.tank && <div style={{ position: 'absolute', top: 0, bottom: 0, left: pct(p.toGo), width: 3, background: 'oklch(0.99 0.005 85)' }} />}
+        {p.need < p.tank && <div style={{ position: 'absolute', top: 0, bottom: 0, left: pct(p.need), width: 3, background: 'oklch(0.99 0.005 85)' }} />}
       </div>
       <div style={{ fontFamily: font.mono, fontSize: 12, color: 'oklch(0.8 0.02 80)', marginBottom: 10 }}>
         fuel {p.fuel.toFixed(1)} laps · {p.toGo.toFixed(1)} to go

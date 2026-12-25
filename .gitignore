@@ -17,3 +17,6 @@ dist/
 .DS_Store
 .idea/
 .vscode/
+
+# Rosters fetched by scripts/fetch-roster.mjs
+public/rosters/

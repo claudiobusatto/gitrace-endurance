@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChassisModel, Racer } from '../data/types';
 import {
-  BALANCE, createRace, currentLap, entrants, gapLabel, standings, startingGrid, pressBoost, pressPit, stepRace, PIT_EXIT, STEP,
+  BALANCE, createRace, currentLap, entrants, fuelToFinish, gapLabel, standings, startingGrid, pressBoost, pressPit, stepRace, PIT_EXIT, STEP,
   type CarStatus, type Race, type RaceCar, type RaceConfig,
 } from './race';
 import { direct, type Shot } from './director';
@@ -44,6 +44,8 @@ export interface PlayerState {
   fuel: number;
   tank: number;
   toGo: number;
+  /** Fuel to the flag, counting the boosts still unused. */
+  need: number;
   /** Distance to the next chance to pit. */
   toLine: number;
   status: CarStatus;
@@ -166,7 +168,7 @@ function snapshot(race: Race, phase: Phase, metric: Metric, events: RaceEvent[],
     shot: shot ?? direct(race, null),
     player: me
       ? {
-          login: me.login, pos: at + 1, fuel: me.fuel, tank: me.tank, toGo,
+          login: me.login, pos: at + 1, fuel: me.fuel, tank: me.tank, toGo, need: fuelToFinish(race, me),
           toLine: me.prog < 0 ? 1 - me.prog : Math.floor(me.prog) + 1 - me.prog,
           status: me.status, refuelling: me.refuelling, pitCall: me.pitCall,
           boosts: me.boosts, boosting: me.boostLeft > 0, finished: me.finishedAt !== null,
