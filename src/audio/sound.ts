@@ -160,6 +160,7 @@ export class Sound {
     const p = snap.player;
     const q = was.player;
     if (p?.boosting && !q?.boosting) this.whoosh(300, 3200, t, 0.9, 0.7);
+    if (p?.slinging && !q?.slinging) this.whoosh(600, 1800, t, 0.5, 0.5);
     if (p?.refuelling && t >= this.tick) {
       this.note(420 + 500 * (p.fuel / p.tank), t, 0.07, 0.14, 'triangle');
       this.whoosh(2400, 1800, t, 0.14, 0.12);

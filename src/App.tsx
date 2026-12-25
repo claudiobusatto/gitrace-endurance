@@ -60,7 +60,7 @@ export default function App() {
 
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
 
-  const { snap, slots, running, start, reset, pit, boost } = useRaceSim(racers, player);
+  const { snap, slots, running, start, reset, pit, boost, steer } = useRaceSim(racers, player);
   // null = the TV director picks the shot.
   const [following, setFollowing] = useState<string | null>(null);
   const focus = following ? [following] : snap.shot.logins;
@@ -88,10 +88,14 @@ export default function App() {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'p' || e.key === 'P') pit();
       if (e.key === 'b' || e.key === 'B') boost();
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault(); // the zoom slider may have the focus
+        steer(e.key === 'ArrowLeft' ? -1 : 1);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [running, player, pit, boost]);
+  }, [running, player, pit, boost, steer]);
 
   return (
     <div style={{ position: 'fixed', inset: 0, overflow: 'hidden', background: surface.canvas }}>
@@ -125,7 +129,7 @@ export default function App() {
         <Leaderboard board={snap.board} metricLabel={snap.metricLabel} player={player} following={following} onFollow={(l) => setFollowing((f) => (f === l ? null : l))} />
       </div>
 
-      {snap.player && !atGrid && !atPodium && <Controls p={snap.player} onPit={pit} onBoost={boost} />}
+      {snap.player && !atGrid && !atPodium && <Controls p={snap.player} onPit={pit} onBoost={boost} onSteer={steer} />}
 
       {!atGrid && !atPodium && (
         <>
@@ -139,8 +143,8 @@ export default function App() {
         <Overlay>
           <div style={{ fontFamily: font.mono, fontSize: 13, letterSpacing: '0.22em', textTransform: 'uppercase', color: 'oklch(0.72 0.16 75)' }}>Isometric contributor racing</div>
           <h1 style={{ fontFamily: font.display, fontSize: 'clamp(40px, 6vw, 76px)', lineHeight: 0.9, letterSpacing: '-0.03em', color: 'oklch(0.98 0.01 85)', margin: '14px 0 0', textAlign: 'center' }}>GITRACE<br />SPEEDWAY</h1>
-          <p className="intro" style={{ maxWidth: 560, textAlign: 'center', margin: '20px 0 0', fontSize: 17, lineHeight: 1.5, color: 'oklch(0.82 0.02 80)' }}>
-            Every car is a GitHub account. Commits, PRs and reviews are the engine, and commits fill the tank. Pick a car, choose when to pit, and save your boosts for the right moment. The strongest cars start at the back, and the weakest get the most boosts.
+          <p className="intro" style={{ maxWidth: 720, textAlign: 'center', margin: '20px 0 0', fontSize: 17, lineHeight: 1.5, color: 'oklch(0.82 0.02 80)' }}>
+            Every car is a GitHub account. Commits, PRs and reviews are the engine, and commits fill the tank. Pick a car, choose when to pit, and save your boosts. Follow a car closely to build up a tow, then steer out to sling past. The strongest cars start at the back. The weakest get the most boosts and the strongest tow.
           </p>
           {rosters.length > 0 && (
             <label style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center', gap: 10, marginTop: 18, fontSize: 15, fontWeight: 600, color: 'oklch(0.96 0.01 85)' }}>
@@ -157,11 +161,11 @@ export default function App() {
           )}
           {error && <p role="alert" style={{ color: 'oklch(0.85 0.12 60)', margin: '12px 0 0' }}>{error}</p>}
           <CarPicker grid={slots} value={player} onChange={setPlayer} />
-          <button onClick={startHeat} disabled={!racers.length} style={{ ...btnStyle, marginTop: 30, opacity: racers.length ? 1 : 0.5 }}>
+          <button onClick={startHeat} disabled={!racers.length} style={{ ...btnStyle, marginTop: 20, opacity: racers.length ? 1 : 0.5 }}>
             Start heat
           </button>
-          <div style={{ marginTop: 14 }}><SoundButton muted={muted} onClick={toggle} /></div>
-          <div style={{ fontFamily: font.mono, fontSize: 12, color: 'oklch(0.72 0.03 80)', marginTop: 12 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 14, marginTop: 14, fontFamily: font.mono, fontSize: 12, color: 'oklch(0.72 0.03 80)' }}>
+            <SoundButton muted={muted} onClick={toggle} />
             {roster ? roster.repo : 'mock'} roster · {racers.length} cars · {snap.totalLaps} laps
           </div>
         </Overlay>

@@ -37,10 +37,15 @@ boosts.
 | --- | --- |
 | `P` | Pit at the end of this lap. In the box: leave now |
 | `B` | Boost |
+| `←` `→` | Steer left (toward the infield) or right |
 | `M` | Sound on or off |
 
 A car that runs dry limps to the pits, so stop in time. Refuel only as much as
 you need, and keep boosts for the last lap.
+
+Follow a car closely and the tow meter fills. Steer out when it is full to sling
+past. Weak cars get the strongest slingshot. If you stop steering, the car picks
+its own lanes again after 8 seconds.
 
 ## Code
 

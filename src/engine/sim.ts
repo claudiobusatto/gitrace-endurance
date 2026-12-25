@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChassisModel, Racer } from '../data/types';
 import {
-  BALANCE, bend, createRace, currentLap, entrants, fuelToFinish, gapLabel, standings, startingGrid, pressBoost, pressPit, stepRace, STEP,
+  BALANCE, bend, createRace, currentLap, entrants, fuelToFinish, gapLabel, standings, startingGrid, pressBoost, pressPit, pressSteer, stepRace, LANE_OFFSET, STEP, TOW_FULL,
   type CarStatus, type Race, type RaceCar, type RaceConfig,
 } from './race';
 import { place } from './place';
@@ -59,6 +59,12 @@ export interface PlayerState {
   pitCall: boolean;
   boosts: number;
   boosting: boolean;
+  /** Room to steer to the infield side, and away from it. */
+  canLeft: boolean;
+  canRight: boolean;
+  /** Tow built up behind another car, 0..1. Steer out to use it. */
+  tow: number;
+  slinging: boolean;
   finished: boolean;
 }
 
@@ -173,7 +179,7 @@ function snapshot(race: Race, metric: Metric, show: Show, spots: Map<string, Spo
     cars: race.cars.map((c) => ({
       login: c.login, model: c.model, color: c.color, tier: c.tier, ...between(spots?.get(c.login), place(c), t),
       fuel: c.fuel, maxFuel: c.tank, status: c.status, prog: c.prog,
-      rev: (c.v / race.cfg.pace) * (1 - 0.3 * (1 - c.grip * 0.5) * bend(c.prog)) + (c.boostLeft > 0 ? 0.25 : 0),
+      rev: (c.v / race.cfg.pace) * (1 - 0.3 * (1 - c.grip * 0.5) * bend(c.prog)) + (c.boostLeft > 0 || c.sling > 0 ? 0.25 : 0),
     })),
     board,
     shot: show.shot ?? direct(race, null),
@@ -182,7 +188,9 @@ function snapshot(race: Race, metric: Metric, show: Show, spots: Map<string, Spo
           login: me.login, pos: at + 1, fuel: me.fuel, tank: me.tank, toGo, need: fuelToFinish(race, me),
           toLine: me.prog < 0 ? 1 - me.prog : Math.floor(me.prog) + 1 - me.prog,
           status: me.status, refuelling: me.refuelling, pitCall: me.pitCall,
-          boosts: me.boosts, boosting: me.boostLeft > 0, finished: me.finishedAt !== null,
+          boosts: me.boosts, boosting: me.boostLeft > 0,
+          canLeft: me.status === 'running' && me.lane > 0, canRight: me.status === 'running' && me.lane < LANE_OFFSET.length - 1,
+          tow: me.tow / TOW_FULL, slinging: me.sling > 0, finished: me.finishedAt !== null,
         }
       : null,
   };
@@ -315,10 +323,12 @@ export function useRaceSim(racers: Racer[], player: string | null = null, opts: 
   const pit = useCallback(() => live.current && pressPit(live.current), []);
   const boost = useCallback(() => live.current && pressBoost(live.current), []);
 
+  const steer = useCallback((side: -1 | 1) => live.current && pressSteer(live.current, side), []);
+
   const slots = useMemo<GridSlot[]>(
     () => newRace().cars.map((c) => ({ login: c.login, color: c.color, slot: c.slot, tank: c.tank, boosts: c.boosts })),
     [newRace],
   );
 
-  return { snap, slots, running, start, reset, pit, boost };
+  return { snap, slots, running, start, reset, pit, boost, steer };
 }

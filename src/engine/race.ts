@@ -31,11 +31,13 @@ export interface RaceConfig {
   draft: number;
   /** Largest share of pace a car gains or loses with its form of the day. */
   form: number;
+  /** Share of pace the weakest car gains by steering out of a tow. Strong cars gain less. */
+  sling: number;
 }
 
 /** Balance, tuned over many generated fields for close races (see race.test.ts). */
 export const BALANCE = {
-  tankMin: 2.15, tankMax: 3.5, refuelRate: 0.9, spread: 0.05, cornering: 0.13, weight: 0.03, draft: 0.06, form: 0.01,
+  tankMin: 2.15, tankMax: 3.5, refuelRate: 0.9, spread: 0.05, cornering: 0.13, weight: 0.03, draft: 0.06, form: 0.01, sling: 0.28,
 };
 
 /** What a racer brings to the grid. Fixed for the whole heat. */
@@ -95,6 +97,15 @@ export interface RaceCar extends Entrant {
   /** Boosts left, and seconds left on the one in use. */
   boosts: number;
   boostLeft: number;
+  /** Seconds spent close behind another car, up to TOW_FULL. */
+  tow: number;
+  /** Seconds left of the extra pace from pulling out of a tow. */
+  sling: number;
+  /** Driver only: lane change asked for (-1 infield, 1 outside, 0 none), and when it lapses. */
+  wish: number;
+  wishUntil: number;
+  /** Driver only: the car keeps its lane until this race time, then steers itself again. */
+  holdUntil: number;
 }
 
 export interface Race {
@@ -136,6 +147,12 @@ const LOOK = 0.012;
 const FOLLOW = 0.005;
 // How far back a car still gets a tow.
 const TOW = 0.03;
+// A driver who sits in a tow closer than LOOK, then steers out, slings past.
+// Rivals and the autopilot never do.
+export const TOW_FULL = 2; // s of tow that count
+const TOW_MIN = 0.8; // s needed for any sling at all
+const HOLD_LANE = 8; // s after steering before the car picks lanes again
+const WISH = 0.8; // s a lane change waits for room
 // Boosts: how many for the strongest and the weakest car, how long, how much
 // pace, and the fuel burn.
 const BOOSTS_MIN = 3;
@@ -232,6 +249,11 @@ export function createRace(field: Entrant[], cfg: RaceConfig, player: string | n
         planned: 0,
         boosts: e.allowance,
         boostLeft: 0,
+        tow: 0,
+        sling: 0,
+        wish: 0,
+        wishUntil: 0,
+        holdUntil: 0,
       };
     }),
     elapsed: 0,
@@ -308,8 +330,11 @@ function drive(race: Race, car: RaceCar, dt: number): void {
   let v = pace * racePace(race.cfg, car) * car.form * corner * (1 - weight * (car.fuel / tankMax));
   if (car.status === 'limping') v *= LIMP;
   if (car.boostLeft > 0) v *= 1 + BOOST_PACE;
+  if (car.sling > 0 && car.status === 'running') v *= 1 + race.cfg.sling * (car.allowance / BOOSTS_MAX) ** 2;
+  car.sling = Math.max(0, car.sling - dt);
 
   const settled = car.off === LANE_OFFSET[car.lane]; // one lane change at a time
+  const lane = car.lane;
 
   // Cars about to stop pull over to the infield, where the box lane starts, and
   // ease off a little when somebody is in the way.
@@ -317,6 +342,17 @@ function drive(race: Race, car: RaceCar, dt: number): void {
   if (inbound && settled && car.lane > 0) {
     if (laneClear(race.cars, car, car.lane - 1)) car.lane--;
     else v *= 0.88;
+  }
+
+  if (race.elapsed > car.wishUntil || inbound) car.wish = 0;
+  if (car.wish !== 0 && settled) {
+    const next = car.lane + car.wish;
+    if (laneClear(race.cars, car, next)) {
+      car.lane = next;
+      if (car.tow >= TOW_MIN) car.sling = car.tow;
+      car.tow = 0;
+      car.wish = 0;
+    }
   }
 
   let ahead: RaceCar | null = null;
@@ -335,10 +371,16 @@ function drive(race: Race, car: RaceCar, dt: number): void {
       ahead = o;
     }
   }
-  if (ahead && ahead.status === 'running' && car.status === 'running') v *= 1 + draft;
+  const towed = ahead !== null && ahead.status === 'running' && car.status === 'running';
+  if (towed) v *= 1 + draft;
+  car.tow = towed && gap < LOOK ? Math.min(TOW_FULL, car.tow + dt) : Math.max(0, car.tow - 2 * dt);
+  // Do not take the wheel back while the driver's tow is still building.
+  if (race.elapsed < car.holdUntil && towed && gap < LOOK && car.tow < TOW_FULL) {
+    car.holdUntil = Math.max(car.holdUntil, race.elapsed + 2);
+  }
   if (ahead && gap < LOOK && ahead.v < v) {
     const way =
-      settled && !inbound
+      settled && !inbound && car.lane === lane && race.elapsed >= car.holdUntil
         ? [car.lane - 1, car.lane + 1].find((l) => l >= 0 && l < LANE_OFFSET.length && laneClear(race.cars, car, l))
         : undefined;
     if (way !== undefined) car.lane = way;
@@ -426,6 +468,17 @@ export function pressPit(race: Race): void {
 export function pressBoost(race: Race): void {
   const car = playerCar(race);
   if (car && canBoost(car)) fire(car);
+}
+
+/** The player's steering: -1 toward the infield (the driver's left), 1 away from it. */
+export function pressSteer(race: Race, side: -1 | 1): void {
+  const car = playerCar(race);
+  if (!car || car.status !== 'running') return;
+  car.holdUntil = race.elapsed + HOLD_LANE;
+  const next = car.lane + side;
+  if (next < 0 || next >= LANE_OFFSET.length) return;
+  car.wish = side;
+  car.wishUntil = race.elapsed + WISH;
 }
 
 const canBoost = (car: RaceCar) => car.status === 'running' && car.finishedAt === null && car.boosts > 0 && car.boostLeft === 0;

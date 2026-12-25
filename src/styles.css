@@ -95,3 +95,9 @@ button, select, input { touch-action: manipulation; }
   .sound { top: 76px; }
   .banner { top: auto; bottom: 10px; left: auto; right: 8px; transform: none; max-width: calc(100vw - 440px); }
 }
+
+.driver-panel button.steer { flex: 0 0 52px !important; padding: 0 !important; font-size: 18px !important; }
+@media (max-width: 760px), (max-height: 480px) {
+  .driver-panel button { padding: 8px 4px !important; }
+  .driver-panel button.steer { flex-basis: 60px !important; }
+}
