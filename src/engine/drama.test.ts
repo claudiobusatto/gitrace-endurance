@@ -81,6 +81,17 @@ describe('callouts', () => {
     expect(callout(race, m)).toBeNull();
   });
 
+  it('does not miss a lead taken right after other news', () => {
+    const race = heat(1, heat().cars[1].login);
+    const m = newMemory();
+    put(race, [3.99, 4.001]);
+    expect(callout(race, m)?.text).toBe('Final lap');
+    race.elapsed += 1;
+    expect(callout(race, m)).toBeNull();
+    race.elapsed += 2.5;
+    expect(callout(race, m)?.text).toBe('You take the lead');
+  });
+
   it('counts only cars that were really passed', () => {
     const race = heat(1, heat().cars[4].login);
     const m = newMemory();
